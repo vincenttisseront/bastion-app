@@ -11,9 +11,15 @@ from sqlalchemy.orm import Session
 
 from app.llm.ui import llm_ui_context
 from app.access_modes import (
+    FQDN_REQUIRED_ACCESS_MODES,
     activesync_flags_for,
     normalize_access_mode,
     validate_app_access_fields,
+)
+from app.managed_domain_service import (
+    compose_public_fqdn,
+    list_managed_domains,
+    split_public_fqdn,
 )
 from app.web.openapi_responses import (
     RESP_400,
@@ -51,6 +57,7 @@ from app.bastion.pending_host_service import (
     approve_pending_host,
     hostname_is_managed,
     managed_domain_suffixes,
+    enabled_domain_names,
     purge_unmanaged_pending_hosts,
     reject_pending_host,
     reject_pending_hosts_bulk,
@@ -186,6 +193,57 @@ def _warn_if_fqdn_cookie_domain_incompatible(
             sanitize_log_value(fqdn),
             sanitize_log_value(portal_domain),
         )
+
+
+def _public_fqdn_form_ctx(
+    request: Request,
+    db: Session,
+    settings: Settings,
+    *,
+    fqdn: str | None = None,
+    host: str | None = None,
+    domain: str | None = None,
+    preselect_default: bool = False,
+) -> dict:
+    """Template vars for the « nom d’hôte + domaine géré » publication field."""
+    domains = list_managed_domains(db, settings, enabled_only=True)
+    if host is not None:
+        host_value, domain_value = host, (domain or "").strip().lower()
+    else:
+        host_value, domain_value = split_public_fqdn(fqdn, domains)
+    if preselect_default and not host_value and not domain_value:
+        default = next((d for d in domains if d.is_default), None)
+        domain_value = default.domain if default else ""
+    return {
+        "managed_domains": domains,
+        "public_host_value": host_value,
+        "public_domain_value": domain_value,
+    }
+
+
+def _resolve_public_fqdn(
+    request: Request,
+    db: Session,
+    settings: Settings,
+    *,
+    mode: str,
+    public_fqdn: str,
+    public_domain: str,
+) -> tuple[str | None, str | None]:
+    """``(fqdn, error)`` from the publication form (host + managed domain)."""
+    raw = (public_fqdn or "").strip() or None
+    if not (public_domain or "").strip():
+        return raw, None
+    domains = list_managed_domains(db, settings, enabled_only=True)
+    fqdn, err = compose_public_fqdn(public_fqdn, public_domain, domains)
+    if err is None:
+        return fqdn, None
+    if mode not in FQDN_REQUIRED_ACCESS_MODES:
+        # Field hidden for this mode — never block nor rewrite on it.
+        return raw, None
+    from app.i18n.helpers import request_t
+
+    return None, request_t(request, err)
 
 
 def _normalize_description(raw: str | None) -> str | None:
@@ -379,6 +437,7 @@ def _apps_edit_error_response(
     identity_format: str,
     injected_cookie_scope: str,
     identity_password_session_cache: bool | None = None,
+    extra_ctx: dict | None = None,
 ):
     _apply_auth_config(
         app,
@@ -414,6 +473,10 @@ def _apps_edit_error_response(
             vault_enabled=vault_enabled_for_app(app.auth_mode, app.robotic_driver),
             rbac_grant_count=rbac_grant_count,
             provisioning_driver_labels=PROVISIONING_DRIVER_LABELS,
+            **(
+                extra_ctx
+                or _public_fqdn_form_ctx(request, db, settings, fqdn=app.public_fqdn)
+            ),
         ),
     )
 
@@ -1793,6 +1856,7 @@ def admin_pending_hosts_list(
     suffixes = managed_domain_suffixes(
         portal_domain=portal_domain,
         extra_raw=getattr(portal_row, "managed_domain_suffixes", None),
+        domains=enabled_domain_names(db),
     )
     status_filter = (status or "pending").strip().lower()
     scope_filter = (scope or "managed").strip().lower()
@@ -1890,6 +1954,7 @@ def admin_pending_hosts_purge_unmanaged_post(
     suffixes = managed_domain_suffixes(
         portal_domain=get_effective_portal_domain(db, settings),
         extra_raw=getattr(portal_row, "managed_domain_suffixes", None),
+        domains=enabled_domain_names(db),
     )
     deleted = purge_unmanaged_pending_hosts(db, suffixes=suffixes)
     response = RedirectResponse(
@@ -2406,6 +2471,7 @@ def admin_access_request_reject_post(
 def admin_apps_create(
     request: Request,
     settings: Settings = Depends(get_settings),
+    db: Session = Depends(get_db),
 ):
     return render(
         "admin/apps/create.html",
@@ -2428,6 +2494,7 @@ def admin_apps_create(
                 **_auth_form_values(),
             },
             errors={},
+            **_public_fqdn_form_ctx(request, db, settings, preselect_default=True),
         ),
     )
 
@@ -2440,6 +2507,7 @@ def admin_apps_create_post(
     upstream_url: str = Form(...),
     access_mode: str = Form("sso_gate"),
     public_fqdn: str = Form(""),
+    public_domain: str = Form(""),
     description: str = Form(""),
     allow_activesync: str | None = Form(None),
     upstream_tls_verify: str | None = Form(None),
@@ -2459,7 +2527,14 @@ def admin_apps_create_post(
     user=Depends(require_admin),
 ):
     mode = normalize_access_mode(access_mode)
-    fqdn = public_fqdn.strip() or None
+    fqdn, fqdn_err = _resolve_public_fqdn(
+        request,
+        db,
+        settings,
+        mode=mode,
+        public_fqdn=public_fqdn,
+        public_domain=public_domain,
+    )
     desc = _normalize_description(description)
     auth_values = _auth_form_values(
         auth_mode,
@@ -2486,6 +2561,8 @@ def admin_apps_create_post(
         **auth_values,
     }
     errors = validate_app_access_fields(mode, upstream_url, fqdn)
+    if fqdn_err:
+        errors["public_fqdn"] = fqdn_err
     errors.update(
         _validate_auth_fields(
             mode,
@@ -2508,7 +2585,15 @@ def admin_apps_create_post(
     if errors:
         return render(
             "admin/apps/create.html",
-            **_ctx(request, settings, form_values=form_values, errors=errors),
+            **_ctx(
+                request,
+                settings,
+                form_values=form_values,
+                errors=errors,
+                **_public_fqdn_form_ctx(
+                    request, db, settings, host=public_fqdn, domain=public_domain
+                ),
+            ),
         )
     app = App(
         slug=slug,
@@ -2593,6 +2678,7 @@ def admin_apps_edit(
             vault_enabled=vault_enabled_for_app(app.auth_mode, app.robotic_driver),
             rbac_grant_count=rbac_grant_count,
             provisioning_driver_labels=PROVISIONING_DRIVER_LABELS,
+            **_public_fqdn_form_ctx(request, db, settings, fqdn=app.public_fqdn),
         ),
     )
 
@@ -2605,6 +2691,7 @@ def admin_apps_edit_post(
     upstream_url: str = Form(...),
     access_mode: str = Form("sso_gate"),
     public_fqdn: str = Form(""),
+    public_domain: str = Form(""),
     description: str = Form(""),
     enabled: str | None = Form(None),
     allow_activesync: str | None = Form(None),
@@ -2638,9 +2725,21 @@ def admin_apps_edit_post(
     if not app:
         raise HTTPException(status_code=404)
     mode = normalize_access_mode(access_mode)
-    fqdn = public_fqdn.strip() or None
+    fqdn, fqdn_err = _resolve_public_fqdn(
+        request,
+        db,
+        settings,
+        mode=mode,
+        public_fqdn=public_fqdn,
+        public_domain=public_domain,
+    )
     desc = _normalize_description(description)
     errors = validate_app_access_fields(mode, upstream_url, fqdn)
+    if fqdn_err:
+        errors["public_fqdn"] = fqdn_err
+    fqdn_form_ctx = _public_fqdn_form_ctx(
+        request, db, settings, host=public_fqdn, domain=public_domain
+    )
     errors.update(
         _validate_auth_fields(
             mode,
@@ -2701,6 +2800,7 @@ def admin_apps_edit_post(
             identity_format=identity_format,
             injected_cookie_scope=injected_cookie_scope,
             identity_password_session_cache=identity_password_session_cache == "on",
+            extra_ctx=fqdn_form_ctx,
         )
     provision_driver = normalize_provisioning_driver(provisioning_driver)
     crush_errors: dict[str, str] = {}
@@ -2745,6 +2845,7 @@ def admin_apps_edit_post(
             identity_format=identity_format,
             injected_cookie_scope=injected_cookie_scope,
             identity_password_session_cache=identity_password_session_cache == "on",
+            extra_ctx=fqdn_form_ctx,
         )
     app.label = label
     app.upstream_url = upstream_url

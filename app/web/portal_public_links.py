@@ -8,6 +8,7 @@ from app.access_modes import app_launch_url, normalize_access_mode
 from app.audit import log_action
 from app.bastion.nginx_public_proxy_export import iter_public_proxy_apps
 from app.bastion.pending_host_service import (
+    enabled_domain_names,
     hostname_is_managed,
     managed_domain_suffixes,
 )
@@ -28,6 +29,7 @@ def _managed_suffixes(db: Session, settings: Settings) -> list[str]:
     return managed_domain_suffixes(
         portal_domain=portal_domain,
         extra_raw=getattr(portal_row, "managed_domain_suffixes", None),
+        domains=enabled_domain_names(db),
     )
 
 

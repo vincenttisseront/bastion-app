@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.admin.acme import router as admin_acme_router
+from app.admin.domains import router as admin_domains_router
 from app.admin.mfa import router as admin_mfa_router
 from app.admin.mtls import router as admin_mtls_router
 from app.admin.activesync_devices import router as admin_activesync_devices_router
@@ -580,6 +581,7 @@ app.include_router(global_search_router)
 app.include_router(health_router)
 app.include_router(admin_realms_router)
 app.include_router(admin_acme_router)
+app.include_router(admin_domains_router)
 app.include_router(admin_mfa_router)
 app.include_router(admin_mtls_router)
 app.include_router(admin_waf_router)

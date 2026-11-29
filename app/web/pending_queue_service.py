@@ -27,6 +27,7 @@ def count_pending_users(db: Session) -> int:
 def _pending_host_filter(db: Session) -> Callable[[str | None], bool]:
     """True for hostnames in the managed domain perimeter (excl. infra probes)."""
     from app.bastion.pending_host_service import (
+        enabled_domain_names,
         hostname_is_managed,
         managed_domain_suffixes,
     )
@@ -39,6 +40,7 @@ def _pending_host_filter(db: Session) -> Callable[[str | None], bool]:
     suffixes = managed_domain_suffixes(
         portal_domain=get_effective_portal_domain(db, settings),
         extra_raw=getattr(portal_row, "managed_domain_suffixes", None),
+        domains=enabled_domain_names(db),
     )
 
     def listed(hostname: str | None) -> bool:

@@ -285,6 +285,9 @@
 .input-wrap{position:relative}
 .input-icon{position:absolute;left:var(--sp-3);top:50%;transform:translateY(-50%);color:var(--text-3);pointer-events:none;width:16px;height:16px}
 .input-wrap .form-input{padding-left:calc(var(--sp-3)*2 + 16px)}
+.public-fqdn-row{display:flex;gap:var(--sp-2);align-items:stretch;flex-wrap:wrap}
+.public-fqdn-row .input-wrap{flex:1 1 12rem;min-width:0}
+.public-fqdn-row .public-domain-select{flex:0 1 auto;width:auto;max-width:100%}
 .form-help,.form-hint{font-size:var(--fs-xs);color:var(--text-2)}
 .stack{display:flex;flex-direction:column;gap:var(--sp-3)}
 .input{width:100%}

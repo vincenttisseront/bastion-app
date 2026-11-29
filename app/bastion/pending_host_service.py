@@ -9,6 +9,7 @@ from app.access_modes import normalize_access_mode, validate_app_access_fields
 from app.admin.export import export_app_catalogue_files
 from app.audit import log_action
 from app.bastion.nginx_known_hosts_export import normalize_hostname
+from app.managed_domain_service import enabled_domain_names  # noqa: F401 — re-export
 from app.models import App, PendingHost, utcnow
 from app.robotic.robotic_session_cookies import portal_sso_cookie_domain
 from app.security.banning.engine import record_unknown_host_refusal
@@ -71,12 +72,14 @@ def managed_domain_suffixes(
     *,
     portal_domain: str | None,
     extra_raw: str | None = None,
+    domains: list[str] | None = None,
 ) -> list[str]:
     """Apex / parent domains the bastion manages for discovery.
 
     When the portal FQDN is still a placeholder, only admin extras apply (empty
     list = no filter). After a real portal domain is set, the parent apex
     (``portal.example.com`` → ``example.com``) and the portal FQDN are included.
+    ``domains`` = enabled rows of Admin → Domaines (multi-domain publication).
     """
     out: list[str] = []
     portal = normalize_hostname(portal_domain or "") or ""
@@ -88,6 +91,10 @@ def managed_domain_suffixes(
     for extra in parse_managed_domain_suffixes(extra_raw):
         if extra not in out:
             out.append(extra)
+    for name in domains or []:
+        host = normalize_hostname(name)
+        if host and host not in out:
+            out.append(host)
     return out
 
 

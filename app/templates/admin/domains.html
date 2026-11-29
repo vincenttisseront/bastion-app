@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Domaines gérés') }}{% endblock %}
+{% block breadcrumb %}Admin / {{ _('Domaines') }}{% endblock %}
+
+{% macro challenge_badge(value) -%}
+  {% if value == 'dns-01' %}<span class="badge badge-muted">DNS-01</span>
+  {% elif value == 'http-01' %}<span class="badge badge-ok">HTTP-01</span>
+  {% else %}<span class="badge badge-muted">{{ _('Auto') }}</span>{% endif %}
+{%- endmacro %}
+
+{% block content %}
+<div class="page" id="domains-page">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ _('Domaines gérés') }}</h1>
+      <p class="page-sub">
+        {{ _('Domaines DNS sur lesquels le bastion publie des applications (proxy public) et émet les certificats Let’s Encrypt.') }}
+      </p>
+    </div>
+    <div class="page-header-actions">
+      <a href="/admin/acme#certificates" class="btn btn-secondary">{{ _('Certificats ACME') }}</a>
+    </div>
+  </div>
+
+  <div class="alert alert-info mb-4">
+    <div class="alert-body">
+      {{ _('Chaque application publiée garde son FQDN complet ; elle appartient au domaine géré dont elle est un sous-domaine. Un certificat est émis par FQDN.') }}
+      {{ _('En DNS-01, le token Cloudflare doit avoir le droit Zone.DNS Edit sur la zone du domaine.') }}
+    </div>
+  </div>
+
+  {% if not acme_cfg.enabled %}
+  <div class="alert alert-warn mb-4">
+    <div class="alert-body">
+      {{ _('ACME est désactivé — aucun certificat ne sera émis.') }}
+      <a href="/admin/acme#acme-config">{{ _('Activer dans Admin → ACME') }}</a>
+    </div>
+  </div>
+  {% endif %}
+
+  <div class="card mb-4" id="managed-domains">
+    <div class="card-header">
+      <span class="card-title">{{ _('Domaines') }}</span>
+      <div class="card-header-actions">
+        <span class="form-hint">{{ domains | length }} {{ _('domaine(s)') }}</span>
+      </div>
+    </div>
+    <div class="card-body card-flush">
+      {% if domains %}
+      <div class="table-wrap">
+        <table class="data-table" id="managed-domains-table">
+          <thead>
+            <tr>
+              <th>{{ _('Domaine') }}</th>
+              <th>{{ _('Défi ACME') }}</th>
+              <th>{{ _('Zone Cloudflare') }}</th>
+              <th>{{ _('Applications') }}</th>
+              <th>{{ _('Certificats') }}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for d in domains %}
+            {% set apps = apps_by_domain.get(d.id, []) %}
+            {% set certs = cert_counts.get(d.id, {'total': 0, 'valid': 0}) %}
+            <tr data-domain="{{ d.domain }}">
+              <td>
+                <span class="mono">{{ d.domain }}</span>
+                {% if d.is_default %}<span class="badge badge-ok">{{ _('Par défaut') }}</span>{% endif %}
+                {% if not d.enabled %}<span class="badge badge-muted">{{ _('Désactivé') }}</span>{% endif %}
+              </td>
+              <td>{{ challenge_badge(d.challenge) }}</td>
+              <td class="mono">
+                {% if d.cf_zone_id %}{{ d.cf_zone_id[:8] }}…{% elif d.is_default %}<span class="form-hint">{{ _('zone globale') }}</span>{% else %}—{% endif %}
+              </td>
+              <td>
+                {% if apps %}
+                  {% for a in apps[:5] %}<a href="/admin/apps/{{ a.slug }}/edit" class="mono">{{ a.public_fqdn }}</a>{% if not loop.last %}, {% endif %}{% endfor %}
+                  {% if apps | length > 5 %}<span class="form-hint">+{{ apps | length - 5 }}</span>{% endif %}
+                {% else %}
+                  <span class="form-hint">{{ _('aucune') }}</span>
+                {% endif %}
+              </td>
+              <td class="mono">{{ certs.valid }} / {{ certs.total }}</td>
+              <td>
+                <details class="domain-edit">
+                  <summary class="btn btn-ghost btn-sm">{{ _('Modifier') }}</summary>
+                  <form method="post" action="/admin/domains/{{ d.id }}/update" class="stack mt-3" style="gap:var(--sp-2);min-width:18rem;">
+                    <div class="form-group" style="margin:0;">
+                      <label class="form-label" for="domain-challenge-{{ d.id }}">{{ _('Défi ACME') }}</label>
+                      <select id="domain-challenge-{{ d.id }}" name="challenge" class="form-select">
+                        {% if d.is_default %}
+                        <option value="auto" {% if d.challenge == 'auto' %}selected{% endif %}>{{ _('Auto (comportement actuel)') }}</option>
+                        {% endif %}
+                        <option value="dns-01" {% if d.challenge == 'dns-01' %}selected{% endif %}>DNS-01 (Cloudflare)</option>
+                        <option value="http-01" {% if d.challenge == 'http-01' %}selected{% endif %}>HTTP-01</option>
+                      </select>
+                    </div>
+                    <div class="form-group" style="margin:0;">
+                      <label class="form-label" for="domain-zone-{{ d.id }}">{{ _('Zone ID Cloudflare') }}</label>
+                      <input type="text" id="domain-zone-{{ d.id }}" name="cf_zone_id" class="form-input is-mono"
+                             value="{{ d.cf_zone_id }}" autocomplete="off"
+                             placeholder="{% if d.is_default %}{{ _('vide = zone globale ACME') }}{% else %}{{ _('requis en DNS-01') }}{% endif %}">
+                    </div>
+                    {% if not d.is_default %}
+                    <label class="form-check" style="margin:0;">
+                      <input type="checkbox" name="enabled" {% if d.enabled %}checked{% endif %}>
+                      <span>{{ _('Actif (proposé à la publication)') }}</span>
+                    </label>
+                    {% else %}
+                    <input type="hidden" name="enabled" value="on">
+                    {% endif %}
+                    <div class="users-row-actions" style="justify-content:flex-start;">
+                      <button type="submit" class="btn btn-primary btn-sm">{{ _('Enregistrer') }}</button>
+                    </div>
+                  </form>
+                  {% if not d.is_default %}
+                  <div class="users-row-actions mt-3" style="justify-content:flex-start;">
+                    {% if d.enabled %}
+                    <form method="post" action="/admin/domains/{{ d.id }}/default">
+                      <button type="submit" class="btn btn-secondary btn-sm">{{ _('Définir par défaut') }}</button>
+                    </form>
+                    {% endif %}
+                    <form method="post" action="/admin/domains/{{ d.id }}/delete">
+                      <button type="submit" class="btn btn-ghost btn-sm"
+                              data-confirm="{{ _('Supprimer le domaine {domain} ?', domain=d.domain) }}"
+                              data-confirm-title="{{ _('Supprimer le domaine') }}"
+                              data-confirm-label="{{ _('Supprimer') }}"
+                              {% if apps %}disabled title="{{ _('Domaine utilisé par des applications') }}"{% endif %}>
+                        {{ _('Supprimer') }}
+                      </button>
+                    </form>
+                  </div>
+                  {% endif %}
+                </details>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state" style="padding:2rem">
+        <div class="empty-title">{{ _('Aucun domaine géré') }}</div>
+        <div class="empty-desc">
+          {{ _('Le domaine du portail apparaît ici une fois défini dans le Setup. Vous pouvez aussi ajouter un domaine ci-dessous.') }}
+        </div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card" id="add-domain">
+    <div class="card-header">
+      <span class="card-title">{{ _('Ajouter un domaine') }}</span>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/admin/domains" class="stack" style="gap:var(--sp-3);">
+        <div class="form-row">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="new-domain">{{ _('Domaine') }} <span class="req">*</span></label>
+            <input type="text" id="new-domain" name="domain" class="form-input is-mono" required
+                   placeholder="example.org" autocomplete="off" spellcheck="false">
+            <p class="form-help">{{ _('Domaine racine, sans joker ni schéma : les applications seront publiées en hôte.domaine.') }}</p>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="new-challenge">{{ _('Défi ACME') }}</label>
+            <select id="new-challenge" name="challenge" class="form-select">
+              {% if not has_default %}
+              <option value="auto">{{ _('Auto (comportement actuel)') }}</option>
+              {% endif %}
+              <option value="dns-01" selected>DNS-01 (Cloudflare)</option>
+              <option value="http-01">HTTP-01</option>
+            </select>
+            <p class="form-help">{{ _('HTTP-01 : chaque FQDN doit pointer vers le bastion, port 80 ouvert.') }}</p>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="new-zone">{{ _('Zone ID Cloudflare') }}</label>
+            <input type="text" id="new-zone" name="cf_zone_id" class="form-input is-mono"
+                   placeholder="{{ _('requis en DNS-01') }}" autocomplete="off" spellcheck="false">
+            <p class="form-help">{{ _('Tableau de bord Cloudflare → zone → Overview → Zone ID. Le token ACME existant est réutilisé.') }}</p>
+          </div>
+        </div>
+        <div class="users-row-actions" style="justify-content:flex-start;">
+          <button type="submit" class="btn btn-primary btn-sm">{{ _('Ajouter') }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

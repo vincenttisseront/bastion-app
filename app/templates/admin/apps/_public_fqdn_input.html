@@ -1,0 +1,30 @@
+{# Publication FQDN: host part + managed domain select (Admin → Domaines).
+   Empty domain = legacy free FQDN (full name typed in the input). #}
+{% set _domains = managed_domains | default([]) %}
+{% set _domain_value = public_domain_value | default('') %}
+<div class="public-fqdn-row">
+  <div class="input-wrap">
+    <svg class="input-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+    <input type="text" id="public_fqdn" name="public_fqdn" class="form-input{% if errors.public_fqdn %} is-invalid{% endif %}"
+           value="{{ public_host_value | default(fallback_value) }}"
+           placeholder="{% if _domain_value %}app{% else %}app.example.com{% endif %}"
+           data-placeholder-host="app" data-placeholder-fqdn="app.example.com"
+           data-portal-domain="{{ portal_domain }}" autocomplete="off" spellcheck="false">
+  </div>
+  {% if _domains %}
+  <label class="visually-hidden" for="public_domain">{{ _('Domaine') }}</label>
+  <select id="public_domain" name="public_domain" class="form-select public-domain-select" data-public-domain-select>
+    {% for d in _domains %}
+    <option value="{{ d.domain }}" {% if d.domain == _domain_value %}selected{% endif %}>.{{ d.domain }}{% if d.is_default %} — {{ _('par défaut') }}{% endif %}</option>
+    {% endfor %}
+    <option value="" {% if not _domain_value %}selected{% endif %}>{{ _('Autre (FQDN complet)') }}</option>
+  </select>
+  {% endif %}
+</div>
+<p class="form-help">
+  {% if _domains %}
+  {{ _('Nom d’hôte + domaine géré (Admin → Domaines). « Autre » : saisissez le FQDN complet.') }}
+  {% else %}
+  {{ _('FQDN public Nginx (vhost dédié).') }}
+  {% endif %}
+</p>

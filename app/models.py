@@ -1436,6 +1436,36 @@ class CertificateDomain(Base):
     updated_at = Column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
 
+class ManagedDomain(Base):
+    """Apex DNS domain the bastion publishes apps under (multi-domain).
+
+    ``App.public_fqdn`` stays the source of truth: an app belongs to the
+    managed domain whose name is the longest suffix of its FQDN. Rows only
+    carry per-domain ACME hints (challenge, Cloudflare zone) — no secrets.
+    """
+
+    __tablename__ = "managed_domains"
+    __table_args__ = (
+        UniqueConstraint("domain", name="uq_managed_domains_domain"),
+        CheckConstraint(
+            "challenge IN ('auto', 'dns-01', 'http-01')",
+            name="ck_managed_domains_challenge",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    domain = Column(String, nullable=False, index=True)
+    is_default = Column(Boolean, nullable=False, default=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    # auto = legacy behaviour (DNS-01 when the CF token is set, else HTTP-01)
+    challenge = Column(String, nullable=False, default="auto")
+    # Cloudflare zone of this apex for DNS-01 ("" = global AcmeSettings zone)
+    cf_zone_id = Column(String, nullable=False, default="")
+    created_at = Column(UTCDateTime, nullable=False, default=utcnow)
+    updated_at = Column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
+    updated_by = Column(String, nullable=True)
+
+
 class AdminMfaCredential(Base):
     """Admin second-factor credentials (TOTP Phase A; WebAuthn columns for Phase B).
 

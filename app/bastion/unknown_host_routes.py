@@ -12,6 +12,7 @@ from fastapi.responses import HTMLResponse
 from sqlalchemy.orm import Session
 
 from app.bastion.pending_host_service import (
+    enabled_domain_names,
     managed_domain_suffixes,
     record_unknown_host,
 )
@@ -103,6 +104,7 @@ def unknown_host_gateway(
     suffixes = managed_domain_suffixes(
         portal_domain=get_effective_portal_domain(db, settings),
         extra_raw=getattr(portal_row, "managed_domain_suffixes", None),
+        domains=enabled_domain_names(db),
     )
     record_unknown_host(
         db,
