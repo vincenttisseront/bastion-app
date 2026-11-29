@@ -2,11 +2,11 @@
    Empty domain = legacy free FQDN (full name typed in the input). #}
 {% set _domains = managed_domains | default([]) %}
 {% set _domain_value = public_domain_value | default('') %}
+<label class="form-label" for="public_fqdn" id="public-fqdn-label">{{ _('Sous-domaine public') }} <span class="req">*</span></label>
 <div class="public-fqdn-row">
   <div class="input-wrap">
     <svg class="input-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
     <input type="text" id="public_fqdn" name="public_fqdn" class="form-input{% if errors.public_fqdn %} is-invalid{% endif %}"
-           aria-labelledby="public-fqdn-label"
            value="{{ public_host_value | default(fallback_value) }}"
            placeholder="{% if _domain_value %}app{% else %}app.example.com{% endif %}"
            data-placeholder-host="app" data-placeholder-fqdn="app.example.com"

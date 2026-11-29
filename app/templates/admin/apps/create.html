@@ -108,7 +108,6 @@
         </div>
 
         <div class="form-group" id="public-fqdn-group" hidden>
-          <label class="form-label" for="public_fqdn" id="public-fqdn-label">{{ _('Sous-domaine public') }} <span class="req">*</span></label>
           {% set fallback_value = form_values.public_fqdn | default('') %}
           {% include 'admin/apps/_public_fqdn_input.html' %}
           {% if errors.public_fqdn %}<div class="form-error">{{ errors.public_fqdn }}</div>{% endif %}
