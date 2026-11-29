@@ -144,12 +144,19 @@ def _collect_infra_acme_domains(settings: Settings, add) -> None:
 def _enrich_manifest_providers(
     db: Session, settings: Settings, manifest: dict[str, Any]
 ) -> dict[str, Any]:
-    """Attach per-domain provider/challenge from CertificateDomain (hybrid ACME)."""
+    """Attach per-domain provider/challenge from CertificateDomain (hybrid ACME).
+
+    Multi-domain: FQDNs under a managed domain also carry ``managed_domain``
+    and, when that domain has its own Cloudflare zone (or is not the default
+    one), ``cf_zone_id`` — reconcile-certs.sh exports it per FQDN so DNS-01
+    never targets the global zone of another apex. No key → global zone.
+    """
     from app.acme.certificate_domain_service import (
         get_certificate_domain,
         provider_challenge,
         resolve_provider_for_domain,
     )
+    from app.managed_domain_service import acme_hint_for_fqdn
 
     for entry in manifest.get("domains") or []:
         if not isinstance(entry, dict):
@@ -163,6 +170,11 @@ def _enrich_manifest_providers(
         )
         entry["provider"] = provider
         entry["challenge"] = provider_challenge(provider)
+        hint = acme_hint_for_fqdn(db, fqdn)
+        if hint is not None:
+            entry["managed_domain"] = hint.domain
+            if hint.cf_zone_id or not hint.is_default:
+                entry["cf_zone_id"] = hint.cf_zone_id
     return manifest
 
 

@@ -79,10 +79,39 @@ has_cf_creds() {
   }
 }
 
+list_all_fqdns() {
+  # Every FQDN of the manifest (DNS-01 + HTTP-01) — used to prune orphans only:
+  # HTTP-01 certs share this volume (bastion-app native client) and must survive.
+  [ -f "$DOMAINS_JSON" ] || return 0
+  if command -v jq >/dev/null 2>&1; then
+    jq -r '.domains[]? | (.fqdn // "") | ascii_downcase | select(length > 0)' "$DOMAINS_JSON"
+    return 0
+  fi
+  grep -oE '"fqdn"[[:space:]]*:[[:space:]]*"[^"]+"' "$DOMAINS_JSON" \
+    | sed -E 's/.*"([^"]+)"/\1/' | tr '[:upper:]' '[:lower:]'
+}
+
 list_fqdns() {
   # Only DNS-01 / dns_cloudflare domains — HTTP-01 is handled by bastion-app native client.
+  # Output: "<fqdn><TAB><cf_zone_id>" — zone "-" = inherit the global CF_Zone_ID;
+  # "" = no zone (acme.sh auto-detects it from the token). Multi-domain: each
+  # managed apex carries its own Cloudflare zone in the manifest.
   if [ ! -f "$DOMAINS_JSON" ]; then
     log "WARN no $DOMAINS_JSON — nothing to do"
+    return 0
+  fi
+  # acme.sh image ships jq (no python3) — preferred parser.
+  if command -v jq >/dev/null 2>&1; then
+    jq -r '
+      .domains[]?
+      | select((.fqdn // "") != "")
+      | (.provider // "" | ascii_downcase) as $p
+      | (.challenge // "" | ascii_downcase) as $c
+      | select(($p | startswith("http")) | not)
+      | select($c != "http-01" and $c != "http_01")
+      | [(.fqdn | ascii_downcase), (if has("cf_zone_id") then (.cf_zone_id // "") else "-" end)]
+      | @tsv
+    ' "$DOMAINS_JSON"
     return 0
   fi
   if command -v python3 >/dev/null 2>&1; then
@@ -103,12 +132,31 @@ for d in data.get("domains") or []:
     if provider and provider not in ("dns_cloudflare", "dns_cf", ""):
         if provider.startswith("http"):
             continue
-    print(fqdn)
+    zone = str(d["cf_zone_id"] or "") if "cf_zone_id" in d else "-"
+    print(f"{fqdn}\t{zone}")
 PY
     return 0
   fi
   grep -oE '"fqdn"[[:space:]]*:[[:space:]]*"[^"]+"' "$DOMAINS_JSON" \
-    | sed -E 's/.*"([^"]+)"/\1/' | tr '[:upper:]' '[:lower:]'
+    | sed -E 's/.*"([^"]+)"/\1/' | tr '[:upper:]' '[:lower:]' \
+    | sed 's/$/	-/'
+}
+
+# Global zone from acme-runtime.env / env (default domain, legacy manifests).
+GLOBAL_CF_ZONE_ID="${CF_Zone_ID:-}"
+
+# Point acme.sh dns_cf at the zone of this FQDN's managed domain.
+use_zone_for() {
+  zone="$1"
+  if [ "$zone" = "-" ]; then
+    zone="$GLOBAL_CF_ZONE_ID"
+  fi
+  if [ -n "$zone" ]; then
+    CF_Zone_ID="$zone"
+    export CF_Zone_ID
+  else
+    unset CF_Zone_ID || true
+  fi
 }
 
 # nginx runs as uid 101 (read_only hardening) — PEM must be world-readable (or o+r).
@@ -249,20 +297,25 @@ fi
 ok_n=0
 fail_n=0
 KEEP="$(mktemp)"
-trap 'rm -f "$KEEP" "$CERTS/.reconcile_running"' EXIT
+ALL="$(mktemp)"
+trap 'rm -f "$KEEP" "$ALL" "$CERTS/.reconcile_running"' EXIT
 
 list_fqdns > "$KEEP"
+list_all_fqdns > "$ALL"
 n_domains=$(grep -c . "$KEEP" 2>/dev/null || echo 0)
-log "domains in manifest: $n_domains"
+log "domains in manifest (DNS-01): $n_domains"
 
-while IFS= read -r fqdn; do
+TAB="$(printf '\t')"
+while IFS="$TAB" read -r fqdn zone; do
   [ -n "$fqdn" ] || continue
+  use_zone_for "${zone:-}"
   if issue_or_placeholder "$fqdn"; then
     ok_n=$((ok_n + 1))
   else
     fail_n=$((fail_n + 1))
   fi
 done < "$KEEP"
+use_zone_for "-"
 
 for dir in "$CERTS"/*; do
   [ -d "$dir" ] || continue
@@ -270,7 +323,7 @@ for dir in "$CERTS"/*; do
   case "$base" in
     .*|lost+found) continue ;;
   esac
-  if ! grep -qxF "$base" "$KEEP" 2>/dev/null; then
+  if ! grep -qxF "$base" "$ALL" 2>/dev/null; then
     log "prune orphan $base"
     rm -rf "$dir"
     "$ACME_BIN" --remove -d "$base" 2>>"$LOG" || true

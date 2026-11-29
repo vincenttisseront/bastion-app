@@ -519,6 +519,7 @@ function initAccessModeForm() {
   var fqdnInput = document.getElementById('public_fqdn');
   var fqdnLabelEl = document.getElementById('public-fqdn-label');
   var fqdnCookieWarn = document.getElementById('fqdn-cookie-domain-warning');
+  var domainSelect = form.querySelector('[data-public-domain-select]');
   var legacyWarn = document.getElementById('access-mode-legacy-warning');
   var publicWarn = document.getElementById('access-mode-public-warning');
   var rbacWarn = document.getElementById('access-mode-public-rbac-warning');
@@ -541,10 +542,27 @@ function initAccessModeForm() {
   var helpBridgeOidc = document.querySelector('[data-sso-bridge-help-oidc]');
   if (!select || !labelEl || !helpEl) return;
 
+  // Managed-domain select (Admin → Domaines): input holds the host part only.
+  function effectivePublicFqdn() {
+    var raw = (fqdnInput && fqdnInput.value || '').trim();
+    var domain = domainSelect ? (domainSelect.value || '').trim() : '';
+    if (!domain || !raw) return raw;
+    var lower = raw.toLowerCase();
+    if (lower === domain || lower.slice(-(domain.length + 1)) === '.' + domain) return raw;
+    return raw + '.' + domain;
+  }
+
+  function syncPublicDomainPlaceholder() {
+    if (!fqdnInput || !domainSelect) return;
+    fqdnInput.placeholder = domainSelect.value
+      ? (fqdnInput.dataset.placeholderHost || 'app')
+      : (fqdnInput.dataset.placeholderFqdn || 'app.example.com');
+  }
+
   function syncFqdnCookieWarning() {
     if (!fqdnCookieWarn || !fqdnInput) return;
     var mode = select.value;
-    var fqdn = (fqdnInput.value || '').trim();
+    var fqdn = effectivePublicFqdn();
     var portalDomain = fqdnInput.dataset.portalDomain || '';
     var show =
       mode === 'subdomain_proxy' &&
@@ -655,6 +673,13 @@ function initAccessModeForm() {
   if (fqdnInput) {
     fqdnInput.addEventListener('input', syncFqdnCookieWarning);
     fqdnInput.addEventListener('change', syncFqdnCookieWarning);
+  }
+  if (domainSelect) {
+    domainSelect.addEventListener('change', function () {
+      syncPublicDomainPlaceholder();
+      syncFqdnCookieWarning();
+    });
+    syncPublicDomainPlaceholder();
   }
   if (authSelect) {
     authSelect.addEventListener('change', applyAuthMode);
