@@ -2,6 +2,107 @@
 {% block title %}ACME / TLS{% endblock %}
 {% block breadcrumb %}Admin / ACME{% endblock %}
 
+{% macro challenge_badge(value) -%}
+  {% if value == 'dns-01' %}<span class="badge badge-muted">DNS-01</span>
+  {% elif value == 'http-01' %}<span class="badge badge-ok">HTTP-01</span>
+  {% else %}<span class="badge badge-muted">{{ _('Défi auto') }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro source_hint(src) -%}
+  {% if src == 'domain' %}<span class="badge badge-ok">{{ _('propre au domaine') }}</span>
+  {% elif src == 'global' %}<span class="form-hint">{{ _('hérité') }}</span>
+  {% else %}<span class="form-hint">{{ _('non défini') }}</span>{% endif %}
+{%- endmacro %}
+
+{% macro ca_label(value) -%}
+  {% if value == 'letsencrypt_test' %}Let's Encrypt staging{% else %}Let's Encrypt (prod){% endif %}
+{%- endmacro %}
+
+{% macro cert_table(certs, can_renew, prefix) -%}
+<div class="table-wrap">
+  <table class="data-table acme-domains-table">
+    <thead>
+      <tr>
+        <th>FQDN</th>
+        <th>Slug</th>
+        <th>Mode</th>
+        <th>{{ _('Provider') }}</th>
+        <th>{{ _('Statut') }}</th>
+        <th>Expire</th>
+        <th>{{ _('Jours') }}</th>
+        <th>{{ _('Émetteur') }}</th>
+        <th></th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for d in certs %}
+      <tr data-fqdn="{{ d.fqdn }}">
+        <td class="mono">{{ d.fqdn }}</td>
+        <td>
+          {% if d.family == 'portal' %}
+          <span class="mono">portal</span>
+          {% else %}
+          <a href="/admin/apps/{{ d.slug }}/edit">{{ d.slug }}</a>
+          {% endif %}
+        </td>
+        <td>
+          {% if d.family == 'portal' %}
+          <span class="badge badge-muted">{{ _('Portail') }}</span>
+          {% elif d.family == 'subdomain_proxy' %}
+          <span class="badge badge-ok">{{ _('Sous-domaine SSO') }}</span>
+          {% else %}
+          <span class="badge badge-muted">{{ _('Proxy public') }}</span>
+          {% endif %}
+        </td>
+        <td class="acme-provider-cell">
+          {% if d.provider_type == 'http_native' %}
+          <span class="badge badge-ok">HTTP-01</span>
+          {% else %}
+          <span class="badge badge-muted">DNS-01</span>
+          {% endif %}
+          <form method="post" action="/admin/acme/domains/{{ d.fqdn }}/provider" style="display:inline;margin-left:0.35rem">
+            <label class="visually-hidden" for="acme-provider-{{ prefix }}-{{ loop.index }}">{{ _('Changer le provider') }} — {{ d.fqdn }}</label>
+            <select id="acme-provider-{{ prefix }}-{{ loop.index }}" name="provider_type" class="form-select" style="display:inline;width:auto;padding:0.15rem 0.4rem;font-size:0.75rem"
+                    onchange="this.form.submit()" title="{{ _('Changer le provider') }}">
+              <option value="dns_cloudflare" {% if d.provider_type != 'http_native' %}selected{% endif %}>DNS-01 CF</option>
+              <option value="http_native" {% if d.provider_type == 'http_native' %}selected{% endif %}>HTTP-01</option>
+            </select>
+          </form>
+        </td>
+        <td class="acme-status-cell">
+          {% if d.status == 'ok' %}
+          <span class="badge badge-ok">OK</span>
+          {% elif d.status == 'renew_soon' %}
+          <span class="badge badge-warn">{{ _('Renew bientôt') }}</span>
+          {% elif d.status == 'placeholder' %}
+          <span class="badge badge-muted">Placeholder</span>
+          {% elif d.status == 'expired' %}
+          <span class="badge badge-err">{{ _('Expiré') }}</span>
+          {% else %}
+          <span class="badge badge-err">Absent</span>
+          {% endif %}
+          {% if d.last_error %}
+          <div class="form-hint" style="max-width:12rem;overflow:hidden;text-overflow:ellipsis" title="{{ d.last_error }}">{{ d.last_error }}</div>
+          {% endif %}
+        </td>
+        <td class="mono acme-expire-cell">{{ d.not_after or '—' }}</td>
+        <td class="mono acme-days-cell">{{ d.days_left if d.days_left is not none else '—' }}</td>
+        <td class="form-hint acme-issuer-cell" style="max-width:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ d.issuer or '' }}">{{ d.issuer or '—' }}</td>
+        <td>
+          <form method="post" action="/admin/acme/domains/{{ d.fqdn }}/renew" style="display:inline">
+            <button type="submit" class="btn btn-secondary btn-sm" {% if not can_renew %}disabled title="{{ _('ACME désactivé pour ce domaine') }}"{% endif %}>
+              {{ _('Renouveler') }}
+            </button>
+          </form>
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{%- endmacro %}
+
+
 {% block content %}
 <div class="page" id="acme-page"
      data-status-url="/api/admin/acme/status"
@@ -15,7 +116,7 @@
     </div>
     <div class="page-header-actions">
       <form method="post" action="/admin/acme/reconcile" style="display:inline">
-        <button type="submit" class="btn btn-primary" {% if not cfg.enabled %}disabled title="Activez ACME d'abord"{% endif %}>
+        <button type="submit" class="btn btn-primary" {% if not acme_active %}disabled title="{{ _('Activez ACME d’abord') }}"{% endif %}>
           {{ _('Réconcilier maintenant') }}
         </button>
       </form>
@@ -30,6 +131,8 @@
       {{ _('(wildcards, zones CF). HTTP-01 natif : jeton servi sur') }}
       <span class="mono">/.well-known/acme-challenge/</span>
       {{ _('(port 80) pour les domaines hors Cloudflare.') }}
+      {{ _('Chaque domaine géré peut surcharger l’activation, l’autorité et le compte Cloudflare ; ses champs vides héritent de la configuration par défaut.') }}
+      <a href="/admin/domains">{{ _('Domaines gérés') }}</a>
     </div>
   </div>
 
@@ -103,115 +206,167 @@
     </div>
   </div>
 
-  <div class="card mb-4" id="certificates">
-    <div class="card-header">
-      <span class="card-title">{{ _('Certificats') }}</span>
-      <div class="card-header-actions">
-        <span class="form-hint">{{ _('DNS-01 sidecar + HTTP-01 natif') }}</span>
-      </div>
-    </div>
-    <div class="card-body card-flush">
-      {% if domains %}
-      <div class="table-wrap">
-        <table class="data-table" id="acme-domains-table">
-          <thead>
-            <tr>
-              <th>FQDN</th>
-              <th>Slug</th>
-              <th>Mode</th>
-              <th>{{ _('Provider') }}</th>
-              <th>{{ _('Statut') }}</th>
-              <th>Expire</th>
-              <th>{{ _('Jours') }}</th>
-              <th>{{ _('Émetteur') }}</th>
-              <th></th>
-            </tr>
-          </thead>
-          <tbody id="acme-domains-tbody">
-            {% for d in domains %}
-            <tr data-fqdn="{{ d.fqdn }}">
-              <td class="mono">{{ d.fqdn }}</td>
-              <td>
-                {% if d.family == 'portal' %}
-                <span class="mono">portal</span>
-                {% else %}
-                <a href="/admin/apps/{{ d.slug }}/edit">{{ d.slug }}</a>
-                {% endif %}
-              </td>
-              <td>
-                {% if d.family == 'portal' %}
-                <span class="badge badge-muted">{{ _('Portail') }}</span>
-                {% elif d.family == 'subdomain_proxy' %}
-                <span class="badge badge-ok">{{ _('Sous-domaine SSO') }}</span>
-                {% else %}
-                <span class="badge badge-muted">{{ _('Proxy public') }}</span>
-                {% endif %}
-              </td>
-              <td class="acme-provider-cell">
-                {% if d.provider_type == 'http_native' %}
-                <span class="badge badge-ok">HTTP-01</span>
-                {% else %}
-                <span class="badge badge-muted">DNS-01</span>
-                {% endif %}
-                <form method="post" action="/admin/acme/domains/{{ d.fqdn }}/provider" style="display:inline;margin-left:0.35rem">
-                  <label class="visually-hidden" for="acme-provider-{{ loop.index }}">{{ _('Changer le provider') }} — {{ d.fqdn }}</label>
-                  <select id="acme-provider-{{ loop.index }}" name="provider_type" class="form-select" style="display:inline;width:auto;padding:0.15rem 0.4rem;font-size:0.75rem"
-                          onchange="this.form.submit()" title="{{ _('Changer le provider') }}">
-                    <option value="dns_cloudflare" {% if d.provider_type != 'http_native' %}selected{% endif %}>DNS-01 CF</option>
-                    <option value="http_native" {% if d.provider_type == 'http_native' %}selected{% endif %}>HTTP-01</option>
-                  </select>
-                </form>
-              </td>
-              <td class="acme-status-cell">
-                {% if d.status == 'ok' %}
-                <span class="badge badge-ok">OK</span>
-                {% elif d.status == 'renew_soon' %}
-                <span class="badge badge-warn">{{ _('Renew bientôt') }}</span>
-                {% elif d.status == 'placeholder' %}
-                <span class="badge badge-muted">Placeholder</span>
-                {% elif d.status == 'expired' %}
-                <span class="badge badge-err">{{ _('Expiré') }}</span>
-                {% else %}
-                <span class="badge badge-err">Absent</span>
-                {% endif %}
-                {% if d.last_error %}
-                <div class="form-hint" style="max-width:12rem;overflow:hidden;text-overflow:ellipsis" title="{{ d.last_error }}">{{ d.last_error }}</div>
-                {% endif %}
-              </td>
-              <td class="mono acme-expire-cell">{{ d.not_after or '—' }}</td>
-              <td class="mono acme-days-cell">{{ d.days_left if d.days_left is not none else '—' }}</td>
-              <td class="form-hint acme-issuer-cell" style="max-width:14rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="{{ d.issuer or '' }}">{{ d.issuer or '—' }}</td>
-              <td>
-                <form method="post" action="/admin/acme/domains/{{ d.fqdn }}/renew" style="display:inline">
-                  <button type="submit" class="btn btn-secondary btn-sm" {% if not cfg.enabled %}disabled title="{{ _('Activez ACME d’abord') }}"{% endif %}>
-                    {{ _('Renouveler') }}
-                  </button>
-                </form>
-              </td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      {% else %}
-      <div class="empty-state" style="padding:2rem">
-        <div class="empty-title">{{ _('Aucun domaine bastion') }}</div>
-        <div class="empty-desc">
-          {{ _('Le portail et les apps (sous-domaine / proxy public) apparaîtront ici dès qu’elles ont un FQDN.') }}
+  <div id="certificates">
+    {% for g in domain_groups %}
+    {% set row = g.row %}
+    {% set eff = g.eff %}
+    <section class="card mb-4 acme-domain-card" id="domain-{{ row.id }}" data-domain="{{ row.domain }}">
+      <div class="card-header">
+        <span class="card-title">
+          <span class="mono">{{ row.domain }}</span>
+          {% if row.is_default %}<span class="badge badge-ok">{{ _('Par défaut') }}</span>{% endif %}
+          {% if not row.enabled %}<span class="badge badge-muted">{{ _('Domaine désactivé') }}</span>{% endif %}
+        </span>
+        <div class="card-header-actions">
+          {% if eff.enabled %}
+          <span class="badge badge-ok">{{ _('ACME activé') }}</span>
+          {% else %}
+          <span class="badge badge-muted">{{ _('ACME désactivé') }}</span>
+          {% endif %}
+          {{ challenge_badge(eff.challenge) }}
+          <span class="form-hint">{{ g.app_count }} {{ _('app(s)') }} · {{ g.certs | length }} {{ _('certificat(s)') }}</span>
         </div>
       </div>
-      {% endif %}
-    </div>
+      <div class="card-body">
+        <dl class="acme-domain-summary">
+          <div>
+            <dt>{{ _('Activation') }}</dt>
+            <dd>{% if eff.enabled %}{{ _('Activé') }}{% else %}{{ _('Désactivé') }}{% endif %} {{ source_hint(eff.enabled_source) }}</dd>
+          </div>
+          <div>
+            <dt>{{ _('Autorité (CA)') }}</dt>
+            <dd>{{ ca_label(eff.acme_ca) }} {{ source_hint(eff.acme_ca_source) }}</dd>
+          </div>
+          <div>
+            <dt>{{ _('Jeton Cloudflare') }}</dt>
+            <dd>{% if eff.token_configured %}{{ _('configuré') }}{% else %}{{ _('absent') }}{% endif %} {{ source_hint(eff.token_source) }}</dd>
+          </div>
+          <div>
+            <dt>{{ _('Zone ID Cloudflare') }}</dt>
+            <dd><span class="mono">{{ (eff.cf_zone_id[:8] ~ '…') if eff.cf_zone_id else '—' }}</span> {{ source_hint(eff.cf_zone_source) }}</dd>
+          </div>
+          <div>
+            <dt>{{ _('Account ID Cloudflare') }}</dt>
+            <dd><span class="mono">{{ (eff.cf_account_id[:8] ~ '…') if eff.cf_account_id else '—' }}</span> {{ source_hint(eff.cf_account_source) }}</dd>
+          </div>
+        </dl>
+
+        <details class="acme-domain-edit mt-3">
+          <summary class="btn btn-secondary btn-sm">{{ _('Modifier la configuration ACME') }}</summary>
+          <form method="post" action="/admin/domains/{{ row.id }}/acme" class="acme-config-form stack mt-3" style="gap:var(--sp-3);">
+            <div class="form-row acme-config-grid">
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="domain-acme-enabled-{{ row.id }}">{{ _('Activation') }}</label>
+                <select id="domain-acme-enabled-{{ row.id }}" name="acme_enabled" class="form-select">
+                  <option value="inherit" {% if row.acme_enabled is none %}selected{% endif %}>{{ _('Hériter') }} — {% if cfg.enabled %}{{ _('activé') }}{% else %}{{ _('désactivé') }}{% endif %}</option>
+                  <option value="on" {% if row.acme_enabled is sameas true %}selected{% endif %}>{{ _('Activé') }}</option>
+                  <option value="off" {% if row.acme_enabled is sameas false %}selected{% endif %}>{{ _('Désactivé') }}</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="domain-acme-ca-{{ row.id }}">{{ _('Autorité (CA)') }}</label>
+                <select id="domain-acme-ca-{{ row.id }}" name="acme_ca" class="form-select">
+                  <option value="" {% if not row.acme_ca %}selected{% endif %}>{{ _('Hériter') }} — {{ ca_label(cfg.acme_ca) }}</option>
+                  <option value="letsencrypt" {% if row.acme_ca == 'letsencrypt' %}selected{% endif %}>Let's Encrypt (prod)</option>
+                  <option value="letsencrypt_test" {% if row.acme_ca == 'letsencrypt_test' %}selected{% endif %}>Let's Encrypt staging</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="domain-acme-challenge-{{ row.id }}">{{ _('Défi ACME') }}</label>
+                <select id="domain-acme-challenge-{{ row.id }}" name="challenge" class="form-select">
+                  {% if row.is_default %}
+                  <option value="auto" {% if row.challenge == 'auto' %}selected{% endif %}>{{ _('Auto (comportement actuel)') }}</option>
+                  {% endif %}
+                  <option value="dns-01" {% if row.challenge == 'dns-01' %}selected{% endif %}>DNS-01 (Cloudflare)</option>
+                  <option value="http-01" {% if row.challenge == 'http-01' %}selected{% endif %}>HTTP-01</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin:0;">
+                <label class="form-label" for="domain-acme-zone-{{ row.id }}">{{ _('Zone ID Cloudflare') }}</label>
+                <input type="text" id="domain-acme-zone-{{ row.id }}" name="cf_zone_id" class="form-input is-mono"
+                       value="{{ row.cf_zone_id }}" autocomplete="off" spellcheck="false"
+                       placeholder="{% if row.is_default %}{{ _('vide = zone globale ACME') }}{% else %}{{ _('requis en DNS-01') }}{% endif %}">
+              </div>
+            </div>
+            <div class="form-row acme-token-row">
+              <div class="form-group" style="margin:0;flex:1;min-width:0;">
+                <label class="form-label" for="domain-acme-token-{{ row.id }}">
+                  {{ _('Jeton Cloudflare du domaine (Zone.DNS Edit)') }}
+                  {% if row.cf_token_encrypted %}<span class="badge badge-ok">{{ _('configuré') }}</span>{% endif %}
+                </label>
+                <input type="password" id="domain-acme-token-{{ row.id }}" name="cf_token" class="form-input is-mono" value=""
+                       placeholder="{% if row.cf_token_encrypted %}{{ _('Laisser vide pour conserver') }}{% else %}{{ _('vide = jeton global') }}{% endif %}"
+                       autocomplete="new-password">
+              </div>
+              <div class="form-group" style="margin:0;flex:1;min-width:0;">
+                <label class="form-label" for="domain-acme-account-{{ row.id }}">{{ _('Account ID Cloudflare') }}</label>
+                <input type="text" id="domain-acme-account-{{ row.id }}" name="cf_account_id" class="form-input is-mono"
+                       value="{{ row.cf_account_id }}" autocomplete="off" spellcheck="false"
+                       placeholder="{% if row.cf_token_encrypted %}{{ _('optionnel') }}{% else %}{{ _('vide = compte global') }}{% endif %}">
+              </div>
+              {% if row.cf_token_encrypted %}
+              <label class="form-check acme-clear-token" style="margin:0;align-self:flex-end;padding-bottom:0.45rem;">
+                <input type="checkbox" name="clear_cf_token">
+                <span>{{ _('Effacer (revenir au jeton global)') }}</span>
+              </label>
+              {% endif %}
+            </div>
+            <p class="form-hint" style="margin:0;">
+              {{ _('Champs vides : la configuration par défaut s’applique. Un jeton propre désigne un autre compte Cloudflare : le compte global n’est alors plus utilisé.') }}
+            </p>
+            <div class="users-row-actions" style="justify-content:flex-start;">
+              <button type="submit" class="btn btn-primary btn-sm">{{ _('Enregistrer') }}</button>
+            </div>
+          </form>
+        </details>
+      </div>
+      <div class="card-body card-flush">
+        {% if g.certs %}
+        {{ cert_table(g.certs, eff.enabled, 'd' ~ row.id) }}
+        {% else %}
+        <div class="empty-state" style="padding:1.25rem">
+          <div class="empty-desc">{{ _('Aucun certificat sous ce domaine pour l’instant.') }}</div>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+    {% endfor %}
+
+    {% if other_certs or not domain_groups %}
+    <section class="card mb-4 acme-domain-card" id="domain-other">
+      <div class="card-header">
+        <span class="card-title">{{ _('Hors domaine géré') }}</span>
+        <div class="card-header-actions">
+          <span class="form-hint">{{ _('Configuration par défaut') }}</span>
+        </div>
+      </div>
+      <div class="card-body card-flush">
+        {% if other_certs %}
+        {{ cert_table(other_certs, cfg.enabled, 'o') }}
+        {% else %}
+        <div class="empty-state" style="padding:2rem">
+          <div class="empty-title">{{ _('Aucun domaine bastion') }}</div>
+          <div class="empty-desc">
+            {{ _('Le portail et les apps (sous-domaine / proxy public) apparaîtront ici dès qu’elles ont un FQDN.') }}
+          </div>
+        </div>
+        {% endif %}
+      </div>
+    </section>
+    {% endif %}
   </div>
 
   <div class="card" id="acme-config">
     <div class="card-header">
-      <span class="card-title">Configuration</span>
+      <span class="card-title">{{ _('Configuration par défaut') }}</span>
       <div class="users-row-actions">
         <a href="/admin/security#tls" class="btn btn-ghost btn-sm">{{ _('Sécurité → TLS') }}</a>
       </div>
     </div>
     <div class="card-body">
+      <p class="form-hint" style="margin:0 0 var(--sp-3);">
+        {{ _('S’applique aux domaines gérés qui ne la surchargent pas et aux FQDN hors domaine géré. La zone globale ne sert qu’au domaine par défaut.') }}
+      </p>
       <form method="post" action="/admin/acme/settings" class="acme-config-form stack" style="gap:var(--sp-3);">
         <label class="form-check" style="margin:0;">
           <input type="checkbox" name="enabled" {% if cfg.enabled %}checked{% endif %}>
@@ -304,7 +459,7 @@
   function applyDomains(domains) {
     if (!Array.isArray(domains)) return;
     domains.forEach(function (d) {
-      var row = document.querySelector('#acme-domains-tbody tr[data-fqdn="' + CSS.escape(d.fqdn) + '"]');
+      var row = document.querySelector('#certificates tr[data-fqdn="' + CSS.escape(d.fqdn) + '"]');
       if (!row) return;
       var sc = row.querySelector('.acme-status-cell');
       var ec = row.querySelector('.acme-expire-cell');
