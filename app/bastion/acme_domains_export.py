@@ -150,6 +150,12 @@ def _enrich_manifest_providers(
     and, when that domain has its own Cloudflare zone (or is not the default
     one), ``cf_zone_id`` — reconcile-certs.sh exports it per FQDN so DNS-01
     never targets the global zone of another apex. No key → global zone.
+
+    Per-domain ACME overrides follow the same rule (key absent = inherit the
+    global value): ``acme_enabled``, ``acme_ca``, ``cf_account_id`` and
+    ``cf_credentials`` — the name of ``acme-credentials/<domain>.env``
+    holding the domain's own token (never the token itself: this manifest
+    is readable by nginx).
     """
     from app.acme.certificate_domain_service import (
         get_certificate_domain,
@@ -175,7 +181,21 @@ def _enrich_manifest_providers(
             entry["managed_domain"] = hint.domain
             if hint.cf_zone_id or not hint.is_default:
                 entry["cf_zone_id"] = hint.cf_zone_id
+            _add_acme_overrides(entry, hint)
     return manifest
+
+
+def _add_acme_overrides(entry: dict[str, Any], hint: Any) -> None:
+    if hint.acme_enabled is not None:
+        entry["acme_enabled"] = bool(hint.acme_enabled)
+    if hint.acme_ca:
+        entry["acme_ca"] = hint.acme_ca
+    if hint.has_own_token:
+        entry["cf_credentials"] = hint.domain
+        # Own token = own Cloudflare account: "" stops the global account.
+        entry["cf_account_id"] = hint.cf_account_id
+    elif hint.cf_account_id:
+        entry["cf_account_id"] = hint.cf_account_id
 
 
 def write_acme_domains_export(db: Session, settings: Settings) -> Path:

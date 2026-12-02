@@ -18,7 +18,7 @@
       </p>
     </div>
     <div class="page-header-actions">
-      <a href="/admin/acme#certificates" class="btn btn-secondary">{{ _('Certificats ACME') }}</a>
+      <a href="/admin/acme#certificates" class="btn btn-secondary">{{ _('Configuration ACME par domaine') }}</a>
     </div>
   </div>
 
@@ -29,7 +29,7 @@
     </div>
   </div>
 
-  {% if not acme_cfg.enabled %}
+  {% if not acme_active %}
   <div class="alert alert-warn mb-4">
     <div class="alert-body">
       {{ _('ACME est désactivé — aucun certificat ne sera émis.') }}
@@ -85,35 +85,21 @@
               <td>
                 <details class="domain-edit">
                   <summary class="btn btn-ghost btn-sm">{{ _('Modifier') }}</summary>
-                  <form method="post" action="/admin/domains/{{ d.id }}/update" class="stack mt-3" style="gap:var(--sp-2);min-width:18rem;">
-                    <div class="form-group" style="margin:0;">
-                      <label class="form-label" for="domain-challenge-{{ d.id }}">{{ _('Défi ACME') }}</label>
-                      <select id="domain-challenge-{{ d.id }}" name="challenge" class="form-select">
-                        {% if d.is_default %}
-                        <option value="auto" {% if d.challenge == 'auto' %}selected{% endif %}>{{ _('Auto (comportement actuel)') }}</option>
-                        {% endif %}
-                        <option value="dns-01" {% if d.challenge == 'dns-01' %}selected{% endif %}>DNS-01 (Cloudflare)</option>
-                        <option value="http-01" {% if d.challenge == 'http-01' %}selected{% endif %}>HTTP-01</option>
-                      </select>
-                    </div>
-                    <div class="form-group" style="margin:0;">
-                      <label class="form-label" for="domain-zone-{{ d.id }}">{{ _('Zone ID Cloudflare') }}</label>
-                      <input type="text" id="domain-zone-{{ d.id }}" name="cf_zone_id" class="form-input is-mono"
-                             value="{{ d.cf_zone_id }}" autocomplete="off"
-                             placeholder="{% if d.is_default %}{{ _('vide = zone globale ACME') }}{% else %}{{ _('requis en DNS-01') }}{% endif %}">
-                    </div>
-                    {% if not d.is_default %}
+                  <p class="form-hint mt-3" style="margin-bottom:0;min-width:18rem;">
+                    <a href="/admin/acme#domain-{{ d.id }}">{{ _('Configuration ACME de ce domaine') }}</a>
+                    — {{ _('défi, autorité, jeton et zone Cloudflare') }}
+                  </p>
+                  {% if not d.is_default %}
+                  <form method="post" action="/admin/domains/{{ d.id }}/update" class="stack mt-3" style="gap:var(--sp-2);">
                     <label class="form-check" style="margin:0;">
                       <input type="checkbox" name="enabled" {% if d.enabled %}checked{% endif %}>
                       <span>{{ _('Actif (proposé à la publication)') }}</span>
                     </label>
-                    {% else %}
-                    <input type="hidden" name="enabled" value="on">
-                    {% endif %}
                     <div class="users-row-actions" style="justify-content:flex-start;">
                       <button type="submit" class="btn btn-primary btn-sm">{{ _('Enregistrer') }}</button>
                     </div>
                   </form>
+                  {% endif %}
                   {% if not d.is_default %}
                   <div class="users-row-actions mt-3" style="justify-content:flex-start;">
                     {% if d.enabled %}
@@ -178,7 +164,7 @@
             <label class="form-label" for="new-zone">{{ _('Zone ID Cloudflare') }}</label>
             <input type="text" id="new-zone" name="cf_zone_id" class="form-input is-mono"
                    placeholder="{{ _('requis en DNS-01') }}" autocomplete="off" spellcheck="false">
-            <p class="form-help">{{ _('Tableau de bord Cloudflare → zone → Overview → Zone ID. Le token ACME existant est réutilisé.') }}</p>
+            <p class="form-help">{{ _('Tableau de bord Cloudflare → zone → Overview → Zone ID. Jeton global par défaut ; un jeton propre se règle ensuite dans Admin → ACME.') }}</p>
           </div>
         </div>
         <div class="users-row-actions" style="justify-content:flex-start;">

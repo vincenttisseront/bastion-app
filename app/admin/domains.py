@@ -17,6 +17,7 @@ from app.database import get_db
 from app.managed_domain_service import (
     CHALLENGE_AUTO,
     ManagedDomainError,
+    any_acme_enabled,
     apps_by_domain,
     create_managed_domain,
     delete_managed_domain,
@@ -24,6 +25,7 @@ from app.managed_domain_service import (
     match_managed_domain,
     set_default_managed_domain,
     update_managed_domain,
+    update_managed_domain_acme,
 )
 from app.sso_settings import Settings, get_settings
 from app.web.constants import APP_VERSION
@@ -84,6 +86,7 @@ def admin_domains_page(
             apps_by_domain=apps,
             cert_counts=certs,
             acme_cfg=cfg,
+            acme_active=any_acme_enabled(db, settings),
             has_default=any(d.is_default for d in domains),
         ),
     )
@@ -127,8 +130,8 @@ def admin_domains_create(
 def admin_domains_update(
     domain_id: int,
     request: Request,
-    challenge: str = Form(CHALLENGE_AUTO),
-    cf_zone_id: str = Form(""),
+    challenge: str | None = Form(None),
+    cf_zone_id: str | None = Form(None),
     enabled: str | None = Form(None),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
@@ -152,6 +155,51 @@ def admin_domains_update(
         request,
         response,
         "Domaine « {domain} » enregistré.",
+        "success",
+        portal_signing_secret(settings),
+        domain=row.domain,
+    )
+    return response
+
+
+@router.post(_PATH + "/{domain_id}/acme")
+def admin_domains_acme_update(
+    domain_id: int,
+    request: Request,
+    challenge: str = Form(CHALLENGE_AUTO),
+    acme_enabled: str = Form("inherit"),
+    acme_ca: str = Form(""),
+    cf_zone_id: str = Form(""),
+    cf_account_id: str = Form(""),
+    cf_token: str = Form(""),
+    clear_cf_token: str | None = Form(None),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings),
+    user=Depends(require_admin),
+):
+    """Per-domain ACME configuration, edited from Admin → ACME."""
+    response = RedirectResponse(url=f"/admin/acme#domain-{domain_id}", status_code=302)
+    try:
+        row = update_managed_domain_acme(
+            db,
+            settings,
+            domain_id,
+            challenge=challenge,
+            acme_enabled=acme_enabled,
+            acme_ca=acme_ca,
+            cf_zone_id=cf_zone_id,
+            cf_account_id=cf_account_id,
+            cf_token=cf_token or None,
+            clear_cf_token=clear_cf_token in ("on", "true", "1"),
+            actor=_actor(user),
+        )
+    except ManagedDomainError as exc:
+        _flash_error(request, response, exc, settings)
+        return response
+    flash_i18n(
+        request,
+        response,
+        "Configuration ACME du domaine « {domain} » enregistrée.",
         "success",
         portal_signing_secret(settings),
         domain=row.domain,
