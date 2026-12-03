@@ -3551,5 +3551,10 @@
   "Domaine « {domain} » ajouté — publiez une application dessus depuis Apps.": "Domain “{domain}” added — publish an application on it from Apps.",
   "Domaine « {domain} » enregistré.": "Domain “{domain}” saved.",
   "« {domain} » est maintenant le domaine par défaut.": "“{domain}” is now the default domain.",
-  "Domaine « {domain} » supprimé.": "Domain “{domain}” deleted."
+  "Domaine « {domain} » supprimé.": "Domain “{domain}” deleted.",
+  "Choix du compte à l’ouverture": "Account choice on open",
+  "Ouvrir {app}": "Open {app}",
+  "Vous avez plusieurs comptes pour cette application. Choisissez celui à utiliser.": "You have several accounts for this application. Choose the one to use.",
+  "Choix": "Choice",
+  "Choisissez le compte avec lequel ouvrir cette application.": "Choose the account to open this application with."
 }

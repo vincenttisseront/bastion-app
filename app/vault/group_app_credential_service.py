@@ -235,6 +235,77 @@ def remove_group_credential_exclusion(
     return True
 
 
+def _group_credential_candidates(
+    db: Session,
+    *,
+    app_slug: str,
+    keycloak_user_id: str | None,
+    group_names: Sequence[str] | None,
+    realm_slug: str | None,
+) -> tuple[list[GroupAppCredential], bool]:
+    """Return ``(usable, any_candidate)`` for this user/app.
+
+    ``usable`` holds the active group credentials the user is not excluded from,
+    highest priority first (then lowest id). ``any_candidate`` is True when at
+    least one of the user's groups has an active credential for the app.
+    """
+    if not keycloak_user_id:
+        return [], False
+
+    groups = resolve_rbac_groups(db, realm_slug=realm_slug, group_names=group_names)
+    if not groups:
+        return [], False
+    group_ids = [g.id for g in groups]
+
+    candidates = (
+        db.query(GroupAppCredential)
+        .options(
+            joinedload(GroupAppCredential.exclusions),
+            joinedload(GroupAppCredential.rbac_group),
+        )
+        .filter(
+            GroupAppCredential.app_slug == app_slug,
+            GroupAppCredential.rbac_group_id.in_(group_ids),
+            GroupAppCredential.is_active.is_(True),
+        )
+        .all()
+    )
+    if not candidates:
+        return [], False
+
+    uid = keycloak_user_id.strip()
+    usable = [
+        cred
+        for cred in candidates
+        if uid not in {e.keycloak_user_id for e in (cred.exclusions or [])}
+    ]
+    usable.sort(key=lambda c: (-int(c.priority or 0), int(c.id or 0)))
+    return usable, True
+
+
+def list_group_credential_choices(
+    db: Session,
+    *,
+    app_slug: str,
+    keycloak_user_id: str | None,
+    group_names: Sequence[str] | None,
+    realm_slug: str | None = None,
+) -> list[GroupAppCredential]:
+    """Group shared credentials this user may open the app with (priority order).
+
+    A user in several companies (groups) that each hold a shared account for the
+    same app gets one entry per group: the portal lets them pick which to use.
+    """
+    usable, _ = _group_credential_candidates(
+        db,
+        app_slug=app_slug,
+        keycloak_user_id=keycloak_user_id,
+        group_names=group_names,
+        realm_slug=realm_slug,
+    )
+    return usable
+
+
 def resolve_group_credential_for_user(
     db: Session,
     *,
@@ -242,6 +313,7 @@ def resolve_group_credential_for_user(
     keycloak_user_id: str | None,
     group_names: Sequence[str] | None,
     realm_slug: str | None = None,
+    preferred_credential_id: int | None = None,
 ) -> tuple[GroupAppCredential | None, bool]:
     """Pick the group shared credential for this user/app.
 
@@ -251,43 +323,28 @@ def resolve_group_credential_for_user(
     - ``(None, True)`` — user is a member of a group that has a credential for
       this app but is excluded from every applicable one → block (no app shared)
     - ``(None, False)`` — no group credential applies → fall through to app shared
+
+    ``preferred_credential_id`` (the account the user picked in the portal) wins
+    over priority, but only when it is one of the user's own usable credentials;
+    any other id is ignored, so it can never reach another group's account.
     """
-    if not keycloak_user_id:
-        return None, False
-
-    groups = resolve_rbac_groups(db, realm_slug=realm_slug, group_names=group_names)
-    if not groups:
-        return None, False
-    group_ids = [g.id for g in groups]
-
-    candidates = (
-        db.query(GroupAppCredential)
-        .options(joinedload(GroupAppCredential.exclusions))
-        .filter(
-            GroupAppCredential.app_slug == app_slug,
-            GroupAppCredential.rbac_group_id.in_(group_ids),
-            GroupAppCredential.is_active.is_(True),
-        )
-        .all()
+    usable, any_candidate = _group_credential_candidates(
+        db,
+        app_slug=app_slug,
+        keycloak_user_id=keycloak_user_id,
+        group_names=group_names,
+        realm_slug=realm_slug,
     )
-    if not candidates:
-        return None, False
-
-    uid = keycloak_user_id.strip()
-    usable: list[GroupAppCredential] = []
-    for cred in candidates:
-        excluded_ids = {e.keycloak_user_id for e in (cred.exclusions or [])}
-        if uid in excluded_ids:
-            continue
-        usable.append(cred)
-
     if usable:
-        usable.sort(key=lambda c: (-int(c.priority or 0), int(c.id or 0)))
+        if preferred_credential_id is not None:
+            for cred in usable:
+                if cred.id == preferred_credential_id:
+                    return cred, False
         return usable[0], False
 
     # At least one group credential exists for this user's groups, but the user
     # is excluded from all of them → do not fall back to app-wide shared.
-    return None, True
+    return None, any_candidate
 
 
 __all__ = [
@@ -297,5 +354,6 @@ __all__ = [
     "delete_group_credential",
     "add_group_credential_exclusion",
     "remove_group_credential_exclusion",
+    "list_group_credential_choices",
     "resolve_group_credential_for_user",
 ]
