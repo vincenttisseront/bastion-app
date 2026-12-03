@@ -1688,3 +1688,17 @@ input:checked+.toggle-track::before{transform:translateX(18px);background:var(--
   .card-header:has(#apps-search) .card-header-actions{width:100%}
   .card-header:has(#apps-search) .topbar-search{flex:1 1 auto;min-width:0}
 }
+/* Admin → ACME: one card per managed domain (effective configuration) */
+.acme-domain-card .card-title{display:inline-flex;align-items:center;gap:var(--sp-2);flex-wrap:wrap}
+.acme-domain-summary{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--sp-3);margin:0}
+.acme-domain-summary > div{min-width:0}
+.acme-domain-summary dt{font-size:var(--fs-2xs);font-weight:600;color:var(--text-3);margin:0 0 4px}
+.acme-domain-summary dd{margin:0;display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.acme-domain-edit > summary{list-style:none;display:inline-flex}
+.acme-domain-edit > summary::-webkit-details-marker{display:none}
+@media (max-width:1100px){
+  .acme-domain-summary{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media (max-width:640px){
+  .acme-domain-summary{grid-template-columns:1fr 1fr}
+}

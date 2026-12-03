@@ -1440,8 +1440,9 @@ class ManagedDomain(Base):
     """Apex DNS domain the bastion publishes apps under (multi-domain).
 
     ``App.public_fqdn`` stays the source of truth: an app belongs to the
-    managed domain whose name is the longest suffix of its FQDN. Rows only
-    carry per-domain ACME hints (challenge, Cloudflare zone) — no secrets.
+    managed domain whose name is the longest suffix of its FQDN. Rows carry
+    the per-domain ACME configuration; every empty / NULL field inherits the
+    global ``AcmeSettings`` value (default domain = legacy behaviour).
     """
 
     __tablename__ = "managed_domains"
@@ -1461,6 +1462,14 @@ class ManagedDomain(Base):
     challenge = Column(String, nullable=False, default="auto")
     # Cloudflare zone of this apex for DNS-01 ("" = global AcmeSettings zone)
     cf_zone_id = Column(String, nullable=False, default="")
+    # NULL = inherit AcmeSettings.enabled; True/False = per-domain override
+    acme_enabled = Column(Boolean, nullable=True)
+    # "" = inherit AcmeSettings.acme_ca; else letsencrypt | letsencrypt_test
+    acme_ca = Column(String, nullable=False, default="")
+    # Cloudflare account of this apex ("" = global, or none with an own token)
+    cf_account_id = Column(String, nullable=False, default="")
+    # Fernet-encrypted Cloudflare API token (NULL = global AcmeSettings token)
+    cf_token_encrypted = Column(Text, nullable=True)
     created_at = Column(UTCDateTime, nullable=False, default=utcnow)
     updated_at = Column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
     updated_by = Column(String, nullable=True)

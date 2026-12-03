@@ -422,7 +422,7 @@ def test_reconcile_script_uses_per_domain_zone_and_keeps_http01(rel):
     text = (REPO_ROOT / rel).read_text(encoding="utf-8")
     # acme.sh image ships jq, not python3 → jq parser must honour provider + zone.
     assert "command -v jq" in text
-    assert 'has("cf_zone_id")' in text
+    assert 'opt("cf_zone_id")' in text
     assert "use_zone_for" in text
     # Prune keeps every manifest FQDN (HTTP-01 certs share the volume).
     assert 'grep -qxF "$base" "$ALL"' in text

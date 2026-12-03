@@ -15,9 +15,10 @@ from app.acme.certificate_domain_service import (
     sync_certificate_domains_from_manifest,
 )
 from app.acme.native_client import AcmeNativeError, issue_or_renew_http01
-from app.acme.settings_service import get_acme_config, trigger_reconcile
+from app.acme.settings_service import trigger_reconcile
 from app.audit import log_action
 from app.bastion.acme_domains_export import write_acme_domains_export
+from app.managed_domain_service import effective_acme_for_fqdn
 from app.sso_settings import Settings
 
 logger = logging.getLogger(__name__)
@@ -52,8 +53,9 @@ def renew_domain(
     if provider != PROVIDER_HTTP:
         return False, f"provider inconnu: {provider}"
 
-    cfg = get_acme_config(db)
-    if not cfg.enabled:
+    # Activation + CA of the FQDN's managed domain (global outside of one).
+    enabled, acme_ca = effective_acme_for_fqdn(db, settings, row.domain)
+    if not enabled:
         return False, "ACME est désactivé"
 
     portal = (settings.portal_domain or "").strip().lower()
@@ -62,7 +64,7 @@ def renew_domain(
         issue_or_renew_http01(
             settings,
             row.domain,
-            acme_ca=cfg.acme_ca,
+            acme_ca=acme_ca,
             contact_email=contact,
         )
     except AcmeNativeError as exc:
