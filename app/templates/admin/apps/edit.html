@@ -164,6 +164,11 @@
               {{ _('cookies de session impossibles. Préférez SSO Gate ou un FQDN sous la même racine.') }}
             </div>
           </div>
+          <label class="form-label" for="redirect_fqdns">{{ _('Domaines redirigés vers ce domaine (un par ligne)') }}</label>
+          <textarea id="redirect_fqdns" name="redirect_fqdns" class="form-input mono{% if errors.redirect_fqdns %} is-invalid{% endif %}" rows="2"
+            placeholder="example.com&#10;app.autre-domaine.fr" spellcheck="false">{{ redirect_fqdns_text | default('') }}</textarea>
+          <p class="form-help">{{ _('Redirection 301 vers le domaine principal, chemin et paramètres conservés (ex.') }} <span class="mono">ipnoria.tech</span> → <span class="mono">www.ipnoria.tech</span>). {{ _('Le DNS doit pointer vers le bastion ; le certificat est demandé automatiquement.') }}</p>
+          {% if errors.redirect_fqdns %}<div class="form-error">{{ errors.redirect_fqdns }}</div>{% endif %}
         </div>
 
         <div class="form-group" id="upstream-url-group">

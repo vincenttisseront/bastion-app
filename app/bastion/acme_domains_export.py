@@ -104,20 +104,27 @@ def build_acme_domains_manifest(db: Session, settings: Settings) -> dict[str, An
 
 
 def _collect_app_acme_domains(db: Session, settings: Settings, add) -> None:
-    for app in iter_subdomain_proxy_apps(db):
-        add(
-            fqdn=app.public_fqdn,
-            slug=app.slug,
-            family="subdomain_proxy",
-            upstream_url=app.upstream_url or "",
-        )
-    for app in iter_public_proxy_apps(db):
-        add(
-            fqdn=app.public_fqdn,
-            slug=app.slug,
-            family="public_proxy",
-            upstream_url=app.upstream_url or "",
-        )
+    from app.bastion.redirect_fqdns import active_redirect_fqdns
+
+    by_family = (
+        ("subdomain_proxy", iter_subdomain_proxy_apps(db)),
+        ("public_proxy", iter_public_proxy_apps(db)),
+    )
+    for family, apps in by_family:
+        for app in apps:
+            add(
+                fqdn=app.public_fqdn,
+                slug=app.slug,
+                family=family,
+                upstream_url=app.upstream_url or "",
+            )
+    # Redirect aliases need a certificate + :443 terminator too (the 301 is
+    # answered on :8080 behind it). Added after every canonical FQDN so an
+    # alias never shadows another app's main domain.
+    for family, apps in by_family:
+        for app in apps:
+            for alias in active_redirect_fqdns(app):
+                add(fqdn=alias, slug=app.slug, family=family)
     try:
         from app.mail.mta_sts_service import iter_mta_sts_acme_domains
 
