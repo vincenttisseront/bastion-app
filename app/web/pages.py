@@ -48,6 +48,12 @@ from app.bastion.bastion_fields import (
     validate_generic_form_fields,
     vault_enabled_for_app,
 )
+from app.bastion.redirect_fqdns import (
+    parse_redirect_fqdns,
+    redirect_fqdns_text,
+    serialize_redirect_fqdns,
+    validate_redirect_fqdns,
+)
 from app.bastion.m2m_policy import (
     bypass_paths_for_app,
     m2m_flags_for,
@@ -2678,9 +2684,35 @@ def admin_apps_edit(
             vault_enabled=vault_enabled_for_app(app.auth_mode, app.robotic_driver),
             rbac_grant_count=rbac_grant_count,
             provisioning_driver_labels=PROVISIONING_DRIVER_LABELS,
+            redirect_fqdns_text=redirect_fqdns_text(app),
             **_public_fqdn_form_ctx(request, db, settings, fqdn=app.public_fqdn),
         ),
     )
+
+
+def _resolve_redirect_fqdns(
+    db: Session,
+    settings: Settings,
+    app: App,
+    *,
+    mode: str,
+    fqdn: str | None,
+    raw: str,
+) -> tuple[list[str], str | None]:
+    """``(aliases, error)`` — collisions only checked when the field applies."""
+    hosts, errs = parse_redirect_fqdns(raw)
+    if mode not in FQDN_REQUIRED_ACCESS_MODES:
+        # Field hidden for this mode — keep what parses, never block on it.
+        return hosts, None
+    if not errs:
+        errs = validate_redirect_fqdns(
+            db,
+            hosts=hosts,
+            canonical_fqdn=fqdn,
+            portal_domain=settings.portal_domain,
+            app_id=app.id,
+        )
+    return hosts, ("; ".join(errs) if errs else None)
 
 
 @admin_router.post("/admin/apps/{slug}/edit", responses=RESP_404)
@@ -2692,6 +2724,7 @@ def admin_apps_edit_post(
     access_mode: str = Form("sso_gate"),
     public_fqdn: str = Form(""),
     public_domain: str = Form(""),
+    redirect_fqdns: str = Form(""),
     description: str = Form(""),
     enabled: str | None = Form(None),
     allow_activesync: str | None = Form(None),
@@ -2740,6 +2773,12 @@ def admin_apps_edit_post(
     fqdn_form_ctx = _public_fqdn_form_ctx(
         request, db, settings, host=public_fqdn, domain=public_domain
     )
+    fqdn_form_ctx["redirect_fqdns_text"] = redirect_fqdns
+    redirect_hosts, redirect_err = _resolve_redirect_fqdns(
+        db, settings, app, mode=mode, fqdn=fqdn, raw=redirect_fqdns
+    )
+    if redirect_err:
+        errors["redirect_fqdns"] = redirect_err
     errors.update(
         _validate_auth_fields(
             mode,
@@ -2851,6 +2890,7 @@ def admin_apps_edit_post(
     app.upstream_url = upstream_url
     app.access_mode = mode
     app.public_fqdn = fqdn
+    app.redirect_fqdns = serialize_redirect_fqdns(redirect_hosts)
     app.description = desc
     app.enabled = enabled == "on"
     app.allow_activesync = allow_activesync == "on" and mode == "subdomain_proxy"
@@ -2891,6 +2931,7 @@ def admin_apps_edit_post(
         details={
             "access_mode": mode,
             "public_fqdn": fqdn,
+            "redirect_fqdns": redirect_hosts,
             "host_apply_requested": bool(apply_req.get("ok")),
         },
     )

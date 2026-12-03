@@ -1,4 +1,7 @@
 {
+  "Domaines redirigés vers ce domaine (un par ligne)": "Domains redirected to this domain (one per line)",
+  "Redirection 301 vers le domaine principal, chemin et paramètres conservés (ex.": "301 redirect to the main domain, path and query preserved (e.g.",
+  "Le DNS doit pointer vers le bastion ; le certificat est demandé automatiquement.": "DNS must point to the bastion; the certificate is requested automatically.",
   "(Europe/Paris) sur l'instance leader.": "(Europe/Paris) on the leader instance.",
   "+ Ajouter un ban": "+ Add a ban",
   "+ Ajouter à la liste blanche": "+ Add to allowlist",

@@ -131,7 +131,9 @@ class App(Base):
     realm_slug = Column(String, nullable=True)
     access_mode = Column(String, default="sso_gate", nullable=False)
     public_fqdn = Column(String, nullable=True)
-    auth_mode = Column(String, default="sso", nullable=False)
+    # JSON list of extra FQDNs answering 301 → https://{public_fqdn} (proxy modes).
+    redirect_fqdns = Column(Text, nullable=True)
+    auth_mode =Column(String, default="sso", nullable=False)
     # When auth_mode=sso: trusted_headers | app_oidc (how the target consumes SSO).
     sso_bridge = Column(String, default="trusted_headers", nullable=False)
     robotic_driver = Column(String, nullable=True)
