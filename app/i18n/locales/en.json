@@ -3588,5 +3588,10 @@
   "non défini": "not set",
   "propre au domaine": "domain-specific",
   "vide = compte global": "empty = global account",
-  "vide = jeton global": "empty = global token"
+  "vide = jeton global": "empty = global token",
+  "Choix du compte à l’ouverture": "Account choice on open",
+  "Ouvrir {app}": "Open {app}",
+  "Vous avez plusieurs comptes pour cette application. Choisissez celui à utiliser.": "You have several accounts for this application. Choose the one to use.",
+  "Choix": "Choice",
+  "Choisissez le compte avec lequel ouvrir cette application.": "Choose the account to open this application with."
 }

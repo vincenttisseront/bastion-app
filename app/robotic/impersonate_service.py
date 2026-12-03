@@ -341,6 +341,7 @@ def _load_app_and_credential(
     keycloak_user_id: str | None,
     group_names: Sequence[str] | None = None,
     realm_slug: str | None = None,
+    group_credential_id: int | None = None,
 ) -> tuple[App, ResolvedCredential, str]:
     """Return (app, ResolvedCredential, password). Raises ImpersonationError on failure."""
     app = db.query(App).filter_by(slug=app_slug).first()
@@ -364,6 +365,7 @@ def _load_app_and_credential(
             keycloak_user_id=keycloak_user_id,
             group_names=group_names,
             realm_slug=realm_slug,
+            group_credential_id=group_credential_id,
         )
     except EncryptionNotConfiguredError as exc:
         _audit_impersonate(
@@ -811,6 +813,7 @@ async def impersonate(
     ephemeral_username: str | None = None,
     ephemeral_password: str | None = None,
     client_headers: dict[str, str] | None = None,
+    group_credential_id: int | None = None,
 ) -> RoboticSessionResult:
     """
     Vault decrypt + driver login + session cookies for cookie-based robotic SSO.
@@ -826,6 +829,10 @@ async def impersonate(
 
     client_headers: optional browser User-Agent / Accept-Language forwarded to the
     upstream login so session fingerprints (e.g. grommunio-web) match the user.
+
+    group_credential_id: group shared account picked in the portal when the user
+    belongs to several groups holding one for this app (ignored unless it is one
+    of the user's own usable accounts).
     """
     app = db.query(App).filter_by(slug=app_slug).first()
     driver_name = (app.robotic_driver or "").strip().lower() if app else ""
@@ -874,6 +881,7 @@ async def impersonate(
             keycloak_user_id=keycloak_user_id,
             group_names=group_names,
             realm_slug=realm_slug,
+            group_credential_id=group_credential_id,
         )
 
     handler = _COOKIE_SSO_HANDLERS[driver_name]
