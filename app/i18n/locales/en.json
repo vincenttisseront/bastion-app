@@ -3596,5 +3596,7 @@
   "Ouvrir {app}": "Open {app}",
   "Vous avez plusieurs comptes pour cette application. Choisissez celui à utiliser.": "You have several accounts for this application. Choose the one to use.",
   "Choix": "Choice",
-  "Choisissez le compte avec lequel ouvrir cette application.": "Choose the account to open this application with."
+  "Choisissez le compte avec lequel ouvrir cette application.": "Choose the account to open this application with.",
+  "calcul en cours…": "computing…",
+  "calculée le": "computed on"
 }

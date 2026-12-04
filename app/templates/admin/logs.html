@@ -4,6 +4,8 @@
 
 {% block content %}
 {% set integrity = integrity | default(none) %}
+{% set total_capped = total_capped | default(false) %}
+{% set total_label = (total ~ '+') if total_capped else total %}
 {% set docker_logs_enabled = docker_logs_enabled | default(false) %}
 {% set docker_containers = docker_containers | default([]) %}
 {% set docker_logs_tail_lines = docker_logs_tail_lines | default(200) %}
@@ -57,7 +59,7 @@
 
   <nav class="bp-tabbar logs-tabbar" aria-label="{{ _('Sections logs') }}">
     <div class="tabs" role="tablist" aria-label="{{ _('Sections logs') }}" id="logs-tabs">
-      <a href="#audit" class="tab active" role="tab" data-tab="audit" id="tab-audit" aria-selected="true">{{ _('Audit') }}<span class="badge badge-muted tab-badge">{{ total }}</span></a>
+      <a href="#audit" class="tab active" role="tab" data-tab="audit" id="tab-audit" aria-selected="true">{{ _('Audit') }}<span class="badge badge-muted tab-badge">{{ total_label }}</span></a>
       <a href="#app-access" class="tab" role="tab" data-tab="app-access" id="tab-app-access" aria-selected="false">{{ _('Accès apps') }}{% if app_access_apps %}<span class="badge badge-muted tab-badge">{{ app_access_apps | length }}</span>{% endif %}</a>
       <a href="#containers" class="tab" role="tab" data-tab="containers" id="tab-containers" aria-selected="false">Containers{% if docker_logs_enabled and docker_containers %}<span class="badge badge-muted tab-badge">{{ docker_containers | length }}</span>{% endif %}</a>
     </div>
@@ -77,16 +79,24 @@
     </div>
 
     <p class="logs-summary-line">
-      <span><strong class="tabular">{{ total }}</strong> {{ _('entrées avec les filtres actuels') }}</span>
-      <span class="logs-summary-item{% if integrity and not integrity.ok %} is-err{% endif %}">
+      <span><strong class="tabular">{{ total_label }}</strong> {{ _('entrées avec les filtres actuels') }}</span>
+      <span class="logs-summary-item{% if integrity and not integrity.ok %} is-err{% endif %}" id="logs-integrity"
+            data-integrity-url="/admin/logs/integrity"
+            data-integrity-pending="{{ '0' if integrity else '1' }}"
+            data-label-ok="{{ _('validée') }}"
+            data-label-err="{{ _('altérée') }}"
+            data-label-unavailable="{{ _('non calculée, stockage chaud injoignable') }}"
+            data-label-computed="{{ _('calculée le') }}">
         {{ _('Intégrité des logs') }} :
+        <span class="logs-integrity-value" aria-live="polite">
         {% if integrity %}
         <strong>{{ integrity.score }} %</strong>
         <span class="state-dot state-dot--{{ 'ok' if integrity.ok else 'err' }}" aria-hidden="true"></span>{{ _('validée') if integrity.ok else _('altérée') }}
-        <span class="logs-hash" title="SHA256 {{ integrity.hash }}">SHA256 <span class="font-mono">{{ integrity.hash[:12] }}…</span></span>
+        <span class="logs-hash" title="SHA256 {{ integrity.hash }}{% if integrity.computed_at %} · {{ _('calculée le') }} {{ integrity.computed_at }}{% endif %}">SHA256 <span class="font-mono">{{ integrity.hash[:12] }}…</span></span>
         {% else %}
-        {{ _('non calculée, stockage chaud injoignable') }}
+        <span class="text-muted">{{ _('calcul en cours…') }}</span>
         {% endif %}
+        </span>
       </span>
       {% if uncatalogued_count %}
       <span class="logs-summary-item is-warn"><span class="state-dot state-dot--warn" aria-hidden="true"></span>{{ _('{n} type(s) d’événements non catalogués sur la période').format(n=uncatalogued_count) }}</span>
@@ -262,7 +272,7 @@
           <h3 class="bp-card-title">{{ _('Événements') }}</h3>
           <p class="bp-card-sub">{{ _('Les plus récents en premier — cliquez une ligne pour le détail.') }}</p>
         </div>
-        <span class="bp-card-meta">{{ total }} {{ _('entrée(s)') }}{% if total_pages > 1 %} · {{ _('page') }} {{ page }} / {{ total_pages }}{% endif %}</span>
+        <span class="bp-card-meta">{{ total_label }} {{ _('entrée(s)') }}{% if total_pages > 1 %} · {{ _('page') }} {{ page }} / {{ total_pages }}{% if total_capped %}+{% endif %}{% endif %}</span>
       </div>
       <div class="bp-card-body bp-card-body--flush">
       <div class="table-wrap logs-table-wrap">
@@ -344,7 +354,7 @@
     <nav class="logs-pager" id="audit-pagination" aria-label="{{ _('Pagination des journaux') }}">
       <a class="btn btn-ghost btn-sm logs-pager-btn{% if page <= 1 %} is-disabled{% endif %}"
          id="page-prev" href="#" aria-label="{{ _('Page précédente') }}"{% if page <= 1 %} aria-disabled="true"{% endif %} data-bastion-busy-target="#audit-table-wrap" data-bastion-busy-label="{{ _('Chargement des journaux…') }}">←</a>
-      <span class="logs-pager-status">{{ page }} / {{ total_pages }}</span>
+      <span class="logs-pager-status">{{ page }} / {{ total_pages }}{% if total_capped %}+{% endif %}</span>
       <a class="btn btn-ghost btn-sm logs-pager-btn{% if page >= total_pages %} is-disabled{% endif %}"
          id="page-next" href="#" aria-label="{{ _('Page suivante') }}"{% if page >= total_pages %} aria-disabled="true"{% endif %} data-bastion-busy-target="#audit-table-wrap" data-bastion-busy-label="{{ _('Chargement des journaux…') }}">→</a>
     </nav>
@@ -621,6 +631,36 @@
     var cur2 = Number.parseInt(new URLSearchParams(location.search).get('page') || '1', 10);
     next.href = buildPageHref(cur2 + 1);
   }
+
+  /* integrity badge — full-table scan, computed off the page render */
+  (function loadIntegrity() {
+    var box = document.getElementById('logs-integrity');
+    if (!box || box.getAttribute('data-integrity-pending') !== '1') return;
+    var slot = box.querySelector('.logs-integrity-value');
+    function text(t) { slot.textContent = t; }
+    fetch(box.getAttribute('data-integrity-url'), { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        box.setAttribute('data-integrity-pending', '0');
+        if (!d || typeof d.hash !== 'string') { text(box.getAttribute('data-label-unavailable')); return; }
+        slot.textContent = '';
+        var strong = document.createElement('strong');
+        strong.textContent = d.score + ' %';
+        var dot = document.createElement('span');
+        dot.className = 'state-dot state-dot--' + (d.ok ? 'ok' : 'err');
+        dot.setAttribute('aria-hidden', 'true');
+        var hash = document.createElement('span');
+        hash.className = 'logs-hash';
+        hash.title = 'SHA256 ' + d.hash + (d.computed_at ? ' · ' + box.getAttribute('data-label-computed') + ' ' + d.computed_at : '');
+        var mono = document.createElement('span');
+        mono.className = 'font-mono';
+        mono.textContent = d.hash.slice(0, 12) + '…';
+        hash.append('SHA256 ', mono);
+        slot.append(strong, ' ', dot, box.getAttribute(d.ok ? 'data-label-ok' : 'data-label-err'), ' ', hash);
+        box.classList.toggle('is-err', !d.ok);
+      })
+      .catch(function () { text(box.getAttribute('data-label-unavailable')); });
+  })();
 
   /* chips */
   document.querySelectorAll('.chip-remove').forEach(function (btn) {
