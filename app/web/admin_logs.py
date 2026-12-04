@@ -11,7 +11,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
-from fastapi.responses import RedirectResponse, StreamingResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -26,12 +26,19 @@ from app.web.admin_logs_query import (
     DEFAULT_COLUMNS,
     apply_audit_filters,
     count_uncatalogued_types,
-    list_admin_log_entries,
+    list_admin_log_page,
     normalize_columns,
     parse_domain_list,
     parse_severity_list,
     parse_status_list,
     serialize_audit_row,
+)
+from app.web.admin_logs_cache import (
+    cached_choice,
+    cached_integrity,
+    get_integrity,
+    mark_system_views_seeded,
+    system_views_seeded,
 )
 from app.web.openapi_responses import (
     RESP_400,
@@ -75,11 +82,19 @@ _MIME_EVENT_STREAM = "text/event-stream"
 router = APIRouter(tags=["admin-logs"], dependencies=[Depends(require_admin)])
 
 _PAGE_SIZE = 50
+# Substring searches count at most this many rows past the current page.
+_COUNT_CAP = 1000
 _SYSTEM_SECURITY_VIEW = "Sécurité"
 
 
 def _ensure_system_views(db: Session, user_key: str) -> None:
-    """Seed non-deletable default view « Sécurité » (criticité ≥ WARNING)."""
+    """Seed non-deletable default view « Sécurité » (criticité ≥ WARNING).
+
+    Runs once per user and process: the view cannot be deleted, so after the
+    first check every render would only re-read it.
+    """
+    if system_views_seeded(db, user_key):
+        return
     row = (
         db.query(SavedLogView)
         .filter_by(user_email=user_key, name=_SYSTEM_SECURITY_VIEW)
@@ -111,11 +126,11 @@ def _ensure_system_views(db: Session, user_key: str) -> None:
             )
         )
         db.commit()
-        return
-    if not getattr(row, "is_system", False):
+    elif not getattr(row, "is_system", False):
         row.is_system = True
         row.filters_json = payload
         db.commit()
+    mark_system_views_seeded(db, user_key)
 
 
 def _parse_date(value: str | None) -> datetime | None:
@@ -145,7 +160,7 @@ def _export_audit(request: Request, db: Session, user, fmt: str, fetch):
     result = hot_read(fetch, default=None, what="audit log export", db=db)
     if result is None:
         raise HTTPException(status_code=503, detail="Journal d'audit indisponible")
-    entries, total, _choices = result
+    entries, total, _capped, _choices = result
     log_action(
         db,
         actor=user.email or user.username or "admin",
@@ -473,8 +488,8 @@ def admin_logs_page(
     df = _parse_date(date_from)
     dt = _parse_date_end(date_to)
 
-    def _entries(limit: int, offset: int):
-        return list_admin_log_entries(
+    def _entries(limit: int, offset: int, count_cap: int | None = None):
+        return list_admin_log_page(
             db,
             action=action or None,
             actor=actor or None,
@@ -492,6 +507,7 @@ def admin_logs_page(
             limit=limit,
             offset=offset,
             locale=get_request_locale(request),
+            count_cap=count_cap,
         )
 
     if export in ("csv", "pdf"):
@@ -501,13 +517,13 @@ def admin_logs_page(
     # it must still say so rather than 500 — and rather than show "no results",
     # which would read as "nothing happened".
     result = hot_read(
-        lambda: _entries(_PAGE_SIZE, (page - 1) * _PAGE_SIZE),
+        lambda: _entries(_PAGE_SIZE, (page - 1) * _PAGE_SIZE, _COUNT_CAP),
         default=None,
         what="audit log entries",
         db=db,
     )
     logs_unavailable = result is None
-    entries, total, action_choices = result or ([], 0, [])
+    entries, total, total_capped, action_choices = result or ([], 0, False, [])
     total_pages = max(1, (total + _PAGE_SIZE - 1) // _PAGE_SIZE)
     if columns:
         col_list = normalize_columns([c.strip() for c in columns.split(",") if c.strip()])
@@ -529,12 +545,19 @@ def admin_logs_page(
         severity_min=sev_min,
     )
     docker_cfg = get_container_logs_config(db)
+    # Integrity reads the whole table: the page shows the last cached value and
+    # the browser fetches /admin/logs/integrity when there is none.
     integrity = hot_read(
-        lambda: compute_integrity(db), default=None, what="log integrity", db=db
+        lambda: cached_integrity(db), default=None, what="log integrity", db=db
     )
     app_access_apps = list_loggable_apps(db)
     uncatalogued_count = hot_read(
-        lambda: count_uncatalogued_types(db, date_from=df, date_to=dt),
+        lambda: cached_choice(
+            db,
+            "uncatalogued",
+            (df, dt),
+            lambda: count_uncatalogued_types(db, date_from=df, date_to=dt),
+        ),
         default=None,
         what="uncatalogued event types",
         db=db,
@@ -550,6 +573,7 @@ def admin_logs_page(
         entries=entries,
         logs_unavailable=logs_unavailable,
         total=total,
+        total_capped=total_capped,
         page=page,
         total_pages=total_pages,
         action_choices=action_choices,
@@ -574,6 +598,18 @@ def admin_logs_page(
         catalog_severities=[s.value for s in Severity],
         catalog_codes=catalog_codes,
     )
+
+
+@router.get("/admin/logs/integrity", responses=RESP_503)
+def admin_logs_integrity(
+    db: Session = Depends(get_db),
+    user=Depends(require_admin),
+):
+    """Integrity badge, computed off the page render (full scan, cached)."""
+    integrity = hot_read(lambda: get_integrity(db), default=None, what="log integrity", db=db)
+    if integrity is None:
+        return JSONResponse({"unavailable": True}, status_code=503)
+    return integrity
 
 
 def _fetch_live_audit_entries(
