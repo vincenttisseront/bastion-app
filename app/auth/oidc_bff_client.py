@@ -75,7 +75,26 @@ class OidcBffConfigError(OidcBffError):
 
 
 class InvalidCredentialsError(OidcBffError):
-    """Keycloak rejected username/password (or expired attempt — generic)."""
+    """Keycloak rejected username/password (or expired attempt — generic).
+
+    The optional attributes are admin diagnostics for the audit log only (the
+    user still sees the generic failure): the Keycloak realm actually queried,
+    the HTTP status of the password POST and the message Keycloak displayed
+    (wrong password, account disabled, temporarily locked…).
+    """
+
+    def __init__(
+        self,
+        message: str = "",
+        *,
+        keycloak_realm: str | None = None,
+        http_status: int | None = None,
+        keycloak_message: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.keycloak_realm = keycloak_realm
+        self.http_status = http_status
+        self.keycloak_message = keycloak_message
 
 
 class InvalidOtpError(OidcBffError):
@@ -272,6 +291,38 @@ def _html_indicates_invalid_credentials(html: str) -> bool:
         if "invalid" in lower and "password" in lower:
             return True
     return False
+
+
+_FEEDBACK_MAX_LEN = 200
+
+
+def _keycloak_feedback_message(html: str) -> str | None:
+    """Text Keycloak shows above / under the login form, if any.
+
+    Covers the keycloak.v2 (PatternFly) and legacy themes. Never contains a
+    secret: it is the theme's own error string (e.g. "Invalid username or
+    password.", "Account is disabled, contact your administrator.").
+    """
+    if not html:
+        return None
+    soup = BeautifulSoup(html, _HTML_PARSER)
+    candidates = [
+        soup.find(id="input-error"),
+        soup.find(id="input-error-username"),
+        soup.find(id="input-error-password"),
+        soup.find(class_="kc-feedback-text"),
+        soup.find(class_="pf-c-alert__title"),
+        soup.find(class_="pf-v5-c-alert__title"),
+        soup.find(class_="alert-error"),
+        soup.find(class_="pf-m-danger"),
+    ]
+    for node in candidates:
+        if node is None:
+            continue
+        text = " ".join(node.get_text(" ", strip=True).split())
+        if text:
+            return text[:_FEEDBACK_MAX_LEN]
+    return None
 
 
 def _html_indicates_unsupported_flow(html: str) -> str | None:
@@ -1055,14 +1106,21 @@ async def start_headless_login(
             kind, payload = await _interpret_post_password_response(
                 client, post_resp, expected_state=state, base=session_base
             )
-        except InvalidCredentialsError:
+        except InvalidCredentialsError as exc:
+            exc.keycloak_realm = exc.keycloak_realm or keycloak_realm
+            exc.http_status = exc.http_status or post_resp.status_code
+            exc.keycloak_message = exc.keycloak_message or _keycloak_feedback_message(
+                post_resp.text or ""
+            )
             logger.warning(
-                "oidc_bff headless_login invalid_credentials realm=%s username=%s "
-                "status=%s location=%s html=%s",
+                "oidc_bff headless_login invalid_credentials realm=%s kc_realm=%s "
+                "username=%s status=%s location=%s kc_message=%s html=%s",
                 realm,
+                keycloak_realm,
                 log_user,
                 post_resp.status_code,
                 _safe_url_for_log(post_resp.headers.get("location") or ""),
+                sanitize_log_value(exc.keycloak_message or "-"),
                 _html_diag_flags(post_resp.text or ""),
             )
             raise

@@ -284,10 +284,14 @@ async def test_headless_login_invalid_password(db_session):
         )
     )
 
-    with pytest.raises(InvalidCredentialsError):
+    with pytest.raises(InvalidCredentialsError) as info:
         await start_headless_login(
             REALM, "alice", "wrong", settings=settings, db=db_session, **_bff_kwargs()
         )
+    # Admin diagnostics carried to the audit log (never the password).
+    assert info.value.keycloak_realm == REALM
+    assert info.value.http_status == 200
+    assert info.value.keycloak_message == "Invalid username or password."
 
 
 @pytest.mark.asyncio
@@ -309,10 +313,12 @@ async def test_headless_login_http_400_with_login_form_is_invalid_credentials(db
         return_value=Response(400, text=html_400, headers={"content-type": "text/html"})
     )
 
-    with pytest.raises(InvalidCredentialsError):
+    with pytest.raises(InvalidCredentialsError) as info:
         await start_headless_login(
             REALM, "alice", "wrong", settings=settings, db=db_session, **_bff_kwargs()
         )
+    assert info.value.http_status == 400
+    assert info.value.keycloak_message is None  # theme shows no message
 
 
 @pytest.mark.asyncio
