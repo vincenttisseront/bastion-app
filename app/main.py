@@ -16,6 +16,7 @@ from app.admin.acme import router as admin_acme_router
 from app.admin.domains import router as admin_domains_router
 from app.admin.mfa import router as admin_mfa_router
 from app.admin.mtls import router as admin_mtls_router
+from app.admin.passkeys import router as admin_passkeys_router
 from app.admin.activesync_devices import router as admin_activesync_devices_router
 from app.admin.files import router as admin_files_router
 from app.admin.infrastructure import router as infrastructure_router
@@ -41,6 +42,7 @@ from app.logging_middleware import RequestIdMiddleware
 from app.models import Base
 from app.auth.oidc_bff import router as oidc_bff_router
 from app.auth.passkey_login import router as passkey_login_router
+from app.auth.passkey_profile import router as passkey_profile_router
 from app.realm_service import router as realm_router
 from app.robotic.client_open_action import router as robotic_router
 from app.robotic.session_cookie_hop import router as session_cookie_hop_router
@@ -584,6 +586,7 @@ app.include_router(admin_acme_router)
 app.include_router(admin_domains_router)
 app.include_router(admin_mfa_router)
 app.include_router(admin_mtls_router)
+app.include_router(admin_passkeys_router)
 app.include_router(admin_waf_router)
 app.include_router(admin_reporting_router)
 app.include_router(infrastructure_router)
@@ -612,6 +615,7 @@ app.include_router(sessions_admin_router)
 app.include_router(auth_router)
 app.include_router(oidc_bff_router)
 app.include_router(passkey_login_router)
+app.include_router(passkey_profile_router)
 app.include_router(breakglass_router)
 # Admin break-glass session APIs — guard attached here to avoid circular import
 # with user_context (which imports breakglass for cookie validation).
