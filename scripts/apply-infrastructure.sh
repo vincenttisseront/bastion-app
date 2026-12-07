@@ -5,7 +5,6 @@ set -euo pipefail
 EXPORT_DIR="${1:-/var/lib/sso-portal/exports}"
 OAUTH2_BASE="/etc/oauth2-proxy-portal"
 NGINX_REALMS="/var/lib/sso-portal/exports/nginx-portal-realms.conf"
-NGINX_VHOST="/etc/nginx/conf.d/vhost_sso_portal.conf"
 OAUTH2_SECRET_GEN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/oauth2-cookie-secret.sh"
 
 if [[ ! -d "$EXPORT_DIR" ]]; then

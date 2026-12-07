@@ -24,6 +24,13 @@ from app.acme.settings_service import (
 )
 from app.bastion.acme_domains_export import write_acme_domains_export
 from app.database import get_db
+from app.managed_domain_service import (
+    any_acme_enabled,
+    apps_by_domain,
+    effective_acme_config,
+    list_managed_domains,
+    match_managed_domain,
+)
 from app.secret_crypto import encryption_configured
 from app.sso_settings import Settings, get_settings
 from app.web.constants import APP_VERSION
@@ -43,6 +50,37 @@ def _form_bool(value: str | None) -> bool:
     return value in ("on", "true", "1", "yes")
 
 
+def _domain_groups(
+    db: Session, settings: Settings, statuses: list
+) -> tuple[list[dict[str, Any]], list]:
+    """Certificates grouped by managed domain, with each domain's ACME config.
+
+    Returns ``(groups, others)``; ``others`` = FQDNs outside every managed
+    domain (global configuration applies).
+    """
+    managed = list_managed_domains(db, settings)
+    active = [row for row in managed if row.enabled]
+    by_id: dict[int, list] = {row.id: [] for row in managed}
+    others: list = []
+    for status in statuses:
+        row = match_managed_domain(status.fqdn.removeprefix("*."), active)
+        if row is None:
+            others.append(status)
+        else:
+            by_id[row.id].append(status)
+    apps = apps_by_domain(db, managed)
+    groups = [
+        {
+            "row": row,
+            "eff": effective_acme_config(db, settings, row),
+            "certs": by_id[row.id],
+            "app_count": len(apps.get(row.id, [])),
+        }
+        for row in managed
+    ]
+    return groups, others
+
+
 @router.get("/admin/acme")
 def admin_acme_page(
     request: Request,
@@ -54,6 +92,7 @@ def admin_acme_page(
     write_acme_domains_export(db, settings)
     cfg = get_acme_config(db)
     domains = list_domain_statuses(db, settings)
+    groups, other_certs = _domain_groups(db, settings, domains)
     counts = {
         "total": len(domains),
         "ok": sum(1 for d in domains if d.status == "ok"),
@@ -67,6 +106,9 @@ def admin_acme_page(
             settings,
             cfg=cfg,
             domains=domains,
+            domain_groups=groups,
+            other_certs=other_certs,
+            acme_active=any_acme_enabled(db, settings),
             counts=counts,
             encryption_ok=encryption_configured(settings),
         ),

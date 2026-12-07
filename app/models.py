@@ -131,7 +131,9 @@ class App(Base):
     realm_slug = Column(String, nullable=True)
     access_mode = Column(String, default="sso_gate", nullable=False)
     public_fqdn = Column(String, nullable=True)
-    auth_mode = Column(String, default="sso", nullable=False)
+    # JSON list of extra FQDNs answering 301 → https://{public_fqdn} (proxy modes).
+    redirect_fqdns = Column(Text, nullable=True)
+    auth_mode =Column(String, default="sso", nullable=False)
     # When auth_mode=sso: trusted_headers | app_oidc (how the target consumes SSO).
     sso_bridge = Column(String, default="trusted_headers", nullable=False)
     robotic_driver = Column(String, nullable=True)
@@ -1138,10 +1140,10 @@ class BrandingSettings(Base):
     favicon_path = Column(String, nullable=True)
     page_title = Column(String, nullable=False, default="Connexion")
 
-    accent_color = Column(String, nullable=False, default="#10b981")
+    accent_color = Column(String, nullable=False, default="#3d5bdb")
     # Company palette: primary (= accent_color), secondary (gradients/dim), highlight (hover/focus).
-    secondary_color = Column(String, nullable=False, default="#059669")
-    highlight_color = Column(String, nullable=False, default="#34d399")
+    secondary_color = Column(String, nullable=False, default="#2a3fa8")
+    highlight_color = Column(String, nullable=False, default="#7b93ff")
     default_theme = Column(String, nullable=False, default="dark")  # dark | light
     welcome_text = Column(Text, nullable=True)
 
@@ -1434,6 +1436,45 @@ class CertificateDomain(Base):
     valid_until = Column(UTCDateTime, nullable=True)
     last_error = Column(Text, nullable=True)
     updated_at = Column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
+
+
+class ManagedDomain(Base):
+    """Apex DNS domain the bastion publishes apps under (multi-domain).
+
+    ``App.public_fqdn`` stays the source of truth: an app belongs to the
+    managed domain whose name is the longest suffix of its FQDN. Rows carry
+    the per-domain ACME configuration; every empty / NULL field inherits the
+    global ``AcmeSettings`` value (default domain = legacy behaviour).
+    """
+
+    __tablename__ = "managed_domains"
+    __table_args__ = (
+        UniqueConstraint("domain", name="uq_managed_domains_domain"),
+        CheckConstraint(
+            "challenge IN ('auto', 'dns-01', 'http-01')",
+            name="ck_managed_domains_challenge",
+        ),
+    )
+
+    id = Column(Integer, primary_key=True)
+    domain = Column(String, nullable=False, index=True)
+    is_default = Column(Boolean, nullable=False, default=False)
+    enabled = Column(Boolean, nullable=False, default=True)
+    # auto = legacy behaviour (DNS-01 when the CF token is set, else HTTP-01)
+    challenge = Column(String, nullable=False, default="auto")
+    # Cloudflare zone of this apex for DNS-01 ("" = global AcmeSettings zone)
+    cf_zone_id = Column(String, nullable=False, default="")
+    # NULL = inherit AcmeSettings.enabled; True/False = per-domain override
+    acme_enabled = Column(Boolean, nullable=True)
+    # "" = inherit AcmeSettings.acme_ca; else letsencrypt | letsencrypt_test
+    acme_ca = Column(String, nullable=False, default="")
+    # Cloudflare account of this apex ("" = global, or none with an own token)
+    cf_account_id = Column(String, nullable=False, default="")
+    # Fernet-encrypted Cloudflare API token (NULL = global AcmeSettings token)
+    cf_token_encrypted = Column(Text, nullable=True)
+    created_at = Column(UTCDateTime, nullable=False, default=utcnow)
+    updated_at = Column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
+    updated_by = Column(String, nullable=True)
 
 
 class AdminMfaCredential(Base):

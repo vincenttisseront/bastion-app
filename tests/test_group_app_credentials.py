@@ -310,3 +310,142 @@ def test_set_group_credential_keeps_password_when_blank_on_update(db_session: Se
     assert updated.robotic_username == "sdis81-renamed"
     assert updated.priority == 50
     assert updated.encrypted_password == old_cipher
+
+
+# --- Several companies (groups) with their own shared account: user picks one ---
+
+
+def _two_company_accounts(db_session: Session, settings: Settings):
+    _make_app(db_session)
+    g_a = _make_group(db_session, "ACME-NORD")
+    g_b = _make_group(db_session, "ACME-SUD")
+    cred_a = set_group_credential(
+        db_session,
+        rbac_group_id=g_a.id,
+        app_slug="transfer",
+        robotic_username="acme-nord",
+        plain_password=SECRET_GROUP,
+        settings=settings,
+        priority=100,
+    )
+    cred_b = set_group_credential(
+        db_session,
+        rbac_group_id=g_b.id,
+        app_slug="transfer",
+        robotic_username="acme-sud",
+        plain_password=SECRET_GROUP_B,
+        settings=settings,
+        priority=100,
+    )
+    return cred_a, cred_b
+
+
+def test_account_choices_lists_each_company_in_priority_order(db_session: Session):
+    from app.models import App as AppModel
+    from app.vault.user_app_credential_service import (
+        account_choice_payload,
+        group_account_choices,
+    )
+
+    settings = _settings()
+    cred_a, cred_b = _two_company_accounts(db_session, settings)
+    app = db_session.query(AppModel).filter_by(slug="transfer").one()
+
+    choices = group_account_choices(
+        db_session, app, KC_USER, group_names=["ACME-NORD", "ACME-SUD"]
+    )
+    # Same priority → lowest id first (the default when nothing is picked).
+    assert [c.id for c in choices] == [cred_a.id, cred_b.id]
+    payload = account_choice_payload(choices)
+    assert payload == [
+        {"id": cred_a.id, "group": "ACME-NORD", "username": "acme-nord"},
+        {"id": cred_b.id, "group": "ACME-SUD", "username": "acme-sud"},
+    ]
+    assert SECRET_GROUP not in str(payload)
+    assert SECRET_GROUP_B not in str(payload)
+
+
+def test_account_choices_empty_for_single_company_or_user_override(db_session: Session):
+    from app.models import App as AppModel
+    from app.vault.user_app_credential_service import group_account_choices
+
+    settings = _settings()
+    _two_company_accounts(db_session, settings)
+    app = db_session.query(AppModel).filter_by(slug="transfer").one()
+
+    assert group_account_choices(db_session, app, KC_USER, group_names=["ACME-NORD"]) == []
+
+    set_user_credential(db_session, "transfer", KC_USER, "own-robot", SECRET_USER, settings)
+    assert (
+        group_account_choices(
+            db_session, app, KC_USER, group_names=["ACME-NORD", "ACME-SUD"]
+        )
+        == []
+    )
+
+
+def test_account_choices_skip_excluded_company(db_session: Session):
+    from app.models import App as AppModel
+    from app.vault.user_app_credential_service import group_account_choices
+
+    settings = _settings()
+    _cred_a, cred_b = _two_company_accounts(db_session, settings)
+    add_group_credential_exclusion(db_session, cred_b.id, KC_USER)
+    app = db_session.query(AppModel).filter_by(slug="transfer").one()
+
+    assert (
+        group_account_choices(
+            db_session, app, KC_USER, group_names=["ACME-NORD", "ACME-SUD"]
+        )
+        == []
+    )
+
+
+def test_picked_account_beats_priority(db_session: Session):
+    settings = _settings()
+    _cred_a, cred_b = _two_company_accounts(db_session, settings)
+
+    resolved, password = resolve_credential(
+        db_session,
+        "transfer",
+        settings,
+        KC_USER,
+        group_names=["ACME-NORD", "ACME-SUD"],
+        group_credential_id=cred_b.id,
+    )
+    assert resolved.source == "group_shared"
+    assert resolved.robotic_username == "acme-sud"
+    assert password == SECRET_GROUP_B
+
+
+def test_picked_account_of_other_group_is_ignored(db_session: Session):
+    settings = _settings()
+    _cred_a, cred_b = _two_company_accounts(db_session, settings)
+
+    # Not a member of ACME-SUD: its account id must never be usable.
+    resolved, password = resolve_credential(
+        db_session,
+        "transfer",
+        settings,
+        KC_USER,
+        group_names=["ACME-NORD"],
+        group_credential_id=cred_b.id,
+    )
+    assert resolved.robotic_username == "acme-nord"
+    assert password == SECRET_GROUP
+
+
+def test_picked_account_excluded_is_ignored(db_session: Session):
+    settings = _settings()
+    _cred_a, cred_b = _two_company_accounts(db_session, settings)
+    add_group_credential_exclusion(db_session, cred_b.id, KC_USER)
+
+    resolved, _password = resolve_credential(
+        db_session,
+        "transfer",
+        settings,
+        KC_USER,
+        group_names=["ACME-NORD", "ACME-SUD"],
+        group_credential_id=cred_b.id,
+    )
+    assert resolved.robotic_username == "acme-nord"

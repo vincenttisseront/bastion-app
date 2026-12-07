@@ -101,7 +101,14 @@ def write_failures(path: Path, count: int) -> bool:
 
 
 def probe(url: str, timeout: float) -> str | None:
-    """Return None when ``url`` answers 200, else a short error string."""
+    """Return None when ``url`` answers 200, else a short error string.
+
+    ``BASTION_HEALTHCHECK_URL`` can override the URL: only http(s) is accepted,
+    so ``file://`` and other urllib schemes are never opened.
+    """
+    scheme = url.split(":", 1)[0].lower() if ":" in url else ""
+    if scheme not in ("http", "https"):
+        return f"unsupported URL scheme: {scheme or '(none)'}"
     try:
         with urllib.request.urlopen(url, timeout=timeout) as resp:
             if resp.status == 200:

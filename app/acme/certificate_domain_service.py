@@ -70,7 +70,28 @@ def resolve_provider_for_domain(
         return PROVIDER_DNS
     if existing is not None and (existing.provider_type or "") in PROVIDERS:
         return existing.provider_type
+    managed = managed_domain_provider(db, host)
+    if managed is not None:
+        return managed
     return default_provider_type(db, settings)
+
+
+def managed_domain_provider(db: Session, fqdn: str) -> str | None:
+    """Provider forced by the FQDN's managed domain (None = legacy auto)."""
+    from app.managed_domain_service import (
+        CHALLENGE_DNS,
+        CHALLENGE_HTTP,
+        acme_hint_for_fqdn,
+    )
+
+    hint = acme_hint_for_fqdn(db, fqdn)
+    if hint is None:
+        return None
+    if hint.challenge == CHALLENGE_DNS:
+        return PROVIDER_DNS
+    if hint.challenge == CHALLENGE_HTTP:
+        return PROVIDER_HTTP
+    return None
 
 
 def get_certificate_domain(db: Session, domain: str) -> CertificateDomain | None:

@@ -120,6 +120,9 @@ def _isolate_fernet_key_store(tmp_path, monkeypatch):
     clear_trusted_proxy_cache()
     # Denied auth_request audit rows are de-duplicated per process window.
     reset_deny_audit_throttle()
+    from app.web.admin_logs_cache import reset_admin_logs_caches_for_tests
+
+    reset_admin_logs_caches_for_tests()
     yield
     reset_active_cache_for_tests()
     reset_breakglass_ephemeral_secret_for_tests()

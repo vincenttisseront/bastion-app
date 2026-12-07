@@ -59,20 +59,33 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!msg) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!window.bastionConfirm) return;
-      window
-        .bastionConfirm({
-          title: form.dataset.confirmTitle || BastionI18n.t('Confirmation'),
-          message: msg,
-          confirmLabel: form.dataset.confirmLabel || BastionI18n.t('Confirmer'),
-          danger: form.dataset.confirmDanger !== '0',
-        })
-        .then(function (ok) {
-          if (!ok) return;
-          form.dataset.bastionConfirmOk = '1';
-          if (typeof form.requestSubmit === 'function') form.requestSubmit();
-          else form.submit();
-        });
+      // data-confirm-typed="<text>": the user must type <text> (e.g. an app slug) to confirm.
+      var typed = form.dataset.confirmTyped;
+      var ask = typed
+        ? window.bastionConfirmTyped && function () {
+            return window.bastionConfirmTyped({
+              title: form.dataset.confirmTitle || BastionI18n.t('Confirmation'),
+              label: form.dataset.confirmTypedLabel || '',
+              message: msg,
+              expected: typed,
+              confirmLabel: form.dataset.confirmLabel || BastionI18n.t('Confirmer'),
+            });
+          }
+        : window.bastionConfirm && function () {
+            return window.bastionConfirm({
+              title: form.dataset.confirmTitle || BastionI18n.t('Confirmation'),
+              message: msg,
+              confirmLabel: form.dataset.confirmLabel || BastionI18n.t('Confirmer'),
+              danger: form.dataset.confirmDanger !== '0',
+            });
+          };
+      if (!ask) return;
+      ask().then(function (ok) {
+        if (!ok) return;
+        form.dataset.bastionConfirmOk = '1';
+        if (typeof form.requestSubmit === 'function') form.requestSubmit();
+        else form.submit();
+      });
     },
     true
   );
@@ -506,6 +519,7 @@ function initAccessModeForm() {
   var fqdnInput = document.getElementById('public_fqdn');
   var fqdnLabelEl = document.getElementById('public-fqdn-label');
   var fqdnCookieWarn = document.getElementById('fqdn-cookie-domain-warning');
+  var domainSelect = form.querySelector('[data-public-domain-select]');
   var legacyWarn = document.getElementById('access-mode-legacy-warning');
   var publicWarn = document.getElementById('access-mode-public-warning');
   var rbacWarn = document.getElementById('access-mode-public-rbac-warning');
@@ -528,10 +542,27 @@ function initAccessModeForm() {
   var helpBridgeOidc = document.querySelector('[data-sso-bridge-help-oidc]');
   if (!select || !labelEl || !helpEl) return;
 
+  // Managed-domain select (Admin → Domaines): input holds the host part only.
+  function effectivePublicFqdn() {
+    var raw = (fqdnInput && fqdnInput.value || '').trim();
+    var domain = domainSelect ? (domainSelect.value || '').trim() : '';
+    if (!domain || !raw) return raw;
+    var lower = raw.toLowerCase();
+    if (lower === domain || lower.slice(-(domain.length + 1)) === '.' + domain) return raw;
+    return raw + '.' + domain;
+  }
+
+  function syncPublicDomainPlaceholder() {
+    if (!fqdnInput || !domainSelect) return;
+    fqdnInput.placeholder = domainSelect.value
+      ? (fqdnInput.dataset.placeholderHost || 'app')
+      : (fqdnInput.dataset.placeholderFqdn || 'app.example.com');
+  }
+
   function syncFqdnCookieWarning() {
     if (!fqdnCookieWarn || !fqdnInput) return;
     var mode = select.value;
-    var fqdn = (fqdnInput.value || '').trim();
+    var fqdn = effectivePublicFqdn();
     var portalDomain = fqdnInput.dataset.portalDomain || '';
     var show =
       mode === 'subdomain_proxy' &&
@@ -642,6 +673,13 @@ function initAccessModeForm() {
   if (fqdnInput) {
     fqdnInput.addEventListener('input', syncFqdnCookieWarning);
     fqdnInput.addEventListener('change', syncFqdnCookieWarning);
+  }
+  if (domainSelect) {
+    domainSelect.addEventListener('change', function () {
+      syncPublicDomainPlaceholder();
+      syncFqdnCookieWarning();
+    });
+    syncPublicDomainPlaceholder();
   }
   if (authSelect) {
     authSelect.addEventListener('change', applyAuthMode);
@@ -969,4 +1007,38 @@ document.addEventListener('DOMContentLoaded', function () {
       if (expandBtn) expandBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
     });
   });
+});
+
+/* Off-canvas admin sidebar (< 1024px). Opens from #sidebar-toggle, closes on
+   Escape, scrim click, or when the viewport grows back to desktop. Focus moves
+   into the drawer on open and back to the toggle on close. */
+document.addEventListener('DOMContentLoaded', function () {
+  var toggle = document.getElementById('sidebar-toggle');
+  var sidebar = document.getElementById('app-sidebar');
+  var scrim = document.querySelector('[data-sidebar-scrim]');
+  if (!toggle || !sidebar) return;
+  var mq = window.matchMedia('(max-width: 1023.98px)');
+
+  function isOpen() { return document.body.classList.contains('sidebar-open'); }
+
+  function setOpen(open, restoreFocus) {
+    document.body.classList.toggle('sidebar-open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.setAttribute('aria-label', open ? toggle.dataset.labelClose : toggle.dataset.labelOpen);
+    if (open) {
+      var target = sidebar.querySelector('.nav-item.active') || sidebar.querySelector('a, input, button');
+      if (target) window.setTimeout(function () { target.focus(); }, 60);
+    } else if (restoreFocus) {
+      toggle.focus();
+    }
+  }
+
+  toggle.addEventListener('click', function () { setOpen(!isOpen(), false); });
+  if (scrim) scrim.addEventListener('click', function () { setOpen(false, true); });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && isOpen() && mq.matches) setOpen(false, true);
+  });
+  var onChange = function () { if (!mq.matches && isOpen()) setOpen(false, false); };
+  if (mq.addEventListener) mq.addEventListener('change', onChange);
+  else if (mq.addListener) mq.addListener(onChange);
 });

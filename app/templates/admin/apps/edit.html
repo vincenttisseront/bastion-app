@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "admin/apps/_delete_confirm.html" import delete_confirm_attrs %}
 {% block title %}{{ _('Modifier') }} {{ app.label }}{% endblock %}
 {% block breadcrumb %}Admin / Applications / {{ app.slug }}{% endblock %}
 
@@ -152,11 +153,8 @@
         {% endif %}
 
         <div class="form-group" id="public-fqdn-group" hidden>
-          <label class="form-label" for="public_fqdn" id="public-fqdn-label">{{ _('Sous-domaine public') }} <span class="req">*</span></label>
-          <div class="input-wrap">
-            <svg class="input-icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
-            <input type="text" id="public_fqdn" name="public_fqdn" class="form-input{% if errors.public_fqdn %} is-invalid{% endif %}" value="{{ app.public_fqdn or '' }}" placeholder="app.example.com" data-portal-domain="{{ portal_domain }}">
-          </div>
+          {% set fallback_value = app.public_fqdn or '' %}
+          {% include 'admin/apps/_public_fqdn_input.html' %}
           {% if errors.public_fqdn %}<div class="form-error">{{ errors.public_fqdn }}</div>{% endif %}
           <div id="fqdn-cookie-domain-warning" class="alert alert-warn alert-spaced" hidden>
             <div class="alert-body">
@@ -166,6 +164,11 @@
               {{ _('cookies de session impossibles. Préférez SSO Gate ou un FQDN sous la même racine.') }}
             </div>
           </div>
+          <label class="form-label" for="redirect_fqdns">{{ _('Domaines redirigés vers ce domaine (un par ligne)') }}</label>
+          <textarea id="redirect_fqdns" name="redirect_fqdns" class="form-input mono{% if errors.redirect_fqdns %} is-invalid{% endif %}" rows="2"
+            placeholder="example.com&#10;app.autre-domaine.fr" spellcheck="false">{{ redirect_fqdns_text | default('') }}</textarea>
+          <p class="form-help">{{ _('Redirection 301 vers le domaine principal, chemin et paramètres conservés (ex.') }} <span class="mono">ipnoria.tech</span> → <span class="mono">www.ipnoria.tech</span>). {{ _('Le DNS doit pointer vers le bastion ; le certificat est demandé automatiquement.') }}</p>
+          {% if errors.redirect_fqdns %}<div class="form-error">{{ errors.redirect_fqdns }}</div>{% endif %}
         </div>
 
         <div class="form-group" id="upstream-url-group">
@@ -370,8 +373,7 @@
         {{ _('Suppression définitive (droits, vault, ActiveSync) + regen nginx.') }}
         {{ _('Sinon décocher « Application activée ».') }}
       </p>
-      <form method="post" action="/admin/apps/{{ app.slug }}/delete" data-app-delete
-            data-app-label="{{ app.label }}">
+      <form method="post" action="/admin/apps/{{ app.slug }}/delete" {{ delete_confirm_attrs(app) }}>
         <button type="submit" class="btn btn-danger btn-sm">{{ _('Supprimer l’application') }}</button>
       </form>
     </div>
@@ -383,31 +385,6 @@
 <script>
 (function () {
   var appSlug = {{ app.slug | tojson if app is defined else 'null' }};
-
-  document.querySelectorAll('form[data-app-delete]').forEach(function (form) {
-    form.addEventListener('submit', function (e) {
-      if (form.dataset.confirmed === '1') return;
-      e.preventDefault();
-      var label = form.getAttribute('data-app-label') || 'cette application';
-      var run = function (ok) {
-        if (!ok) return;
-        form.dataset.confirmed = '1';
-        form.requestSubmit();
-      };
-      if (window.bastionConfirm) {
-        window.bastionConfirm({
-          title: 'Supprimer l’application ?',
-          message:
-            'Supprime définitivement « ' + label + ' » (droits RBAC, credentials vault, ' +
-            'appareils ActiveSync) et régénère la config nginx. Irréversible.',
-          confirmLabel: 'Supprimer',
-          danger: true,
-        }).then(run);
-      } else if (window.confirm('Supprimer « ' + label + ' » ?')) {
-        run(true);
-      }
-    });
-  });
 
   function initAuthModeForm() {
     // Access/auth toggles live in bastion.js (initAccessModeForm).

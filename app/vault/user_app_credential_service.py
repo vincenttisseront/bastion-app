@@ -24,7 +24,10 @@ from app.vault.app_credential_service import (
     VaultError,
     get_app_credential,
 )
-from app.vault.group_app_credential_service import resolve_group_credential_for_user
+from app.vault.group_app_credential_service import (
+    list_group_credential_choices,
+    resolve_group_credential_for_user,
+)
 
 
 CredentialSource = Literal[
@@ -89,12 +92,15 @@ def get_effective_credential(
     *,
     group_names: Sequence[str] | None = None,
     realm_slug: str | None = None,
+    group_credential_id: int | None = None,
 ) -> tuple[VaultCredentialRow | None, CredentialSource | None]:
     """
     Resolve vault credential:
 
     1. per-user override
-    2. group shared (highest explicit priority among non-excluded memberships)
+    2. group shared — the account the user picked (``group_credential_id``,
+       only if it is one of theirs), else highest explicit priority among
+       non-excluded memberships
     3. if member of a group credential but excluded from all → ``group_excluded``
        (blocks app-wide shared fallback)
     4. app-wide shared (unless ``individual_required``)
@@ -120,6 +126,7 @@ def get_effective_credential(
             keycloak_user_id=keycloak_user_id,
             group_names=group_names,
             realm_slug=realm_slug,
+            preferred_credential_id=group_credential_id,
         )
         if group_cred is not None:
             return group_cred, "group_shared"
@@ -170,6 +177,56 @@ def needs_individual_credential_setup(
     return mode == "individual_required"
 
 
+def group_account_choices(
+    db: Session,
+    app: object,
+    keycloak_user_id: str | None,
+    *,
+    group_names: Sequence[str] | None = None,
+    realm_slug: str | None = None,
+) -> list[GroupAppCredential]:
+    """Group shared accounts the user must choose between to open ``app``.
+
+    Non-empty (two or more entries, priority order) only when the choice is
+    real: vault credentials apply, no per-user override pins one account, and
+    the user belongs to several groups (companies) holding a shared account
+    for this app. Otherwise ``[]`` — the usual resolution applies.
+    """
+    from app.bastion.bastion_fields import normalize_credential_mode
+
+    if not keycloak_user_id or app is None:
+        return []
+    if normalize_credential_mode(getattr(app, "credential_mode", None)) == "identite_utilisateur":
+        return []
+    slug = getattr(app, "slug", None)
+    if not slug or has_user_override(db, slug, keycloak_user_id):
+        return []
+    choices = list_group_credential_choices(
+        db,
+        app_slug=slug,
+        keycloak_user_id=keycloak_user_id,
+        group_names=group_names,
+        realm_slug=realm_slug,
+    )
+    return choices if len(choices) > 1 else []
+
+
+def account_choice_payload(choices: Sequence[GroupAppCredential]) -> list[dict]:
+    """Portal-safe view of group account choices (never the password)."""
+    out: list[dict] = []
+    for cred in choices:
+        group = getattr(cred, "rbac_group", None)
+        out.append(
+            {
+                "id": int(cred.id),
+                "group": (getattr(group, "name", None) or "").strip()
+                or f"#{cred.rbac_group_id}",
+                "username": cred.robotic_username,
+            }
+        )
+    return out
+
+
 def resolve_credential(
     db: Session,
     app_slug: str,
@@ -178,6 +235,7 @@ def resolve_credential(
     *,
     group_names: Sequence[str] | None = None,
     realm_slug: str | None = None,
+    group_credential_id: int | None = None,
 ) -> tuple[ResolvedCredential, str]:
     """
     Return (ResolvedCredential, plaintext_password).
@@ -186,7 +244,12 @@ def resolve_credential(
     """
     _require_encryption(settings)
     row, source = get_effective_credential(
-        db, app_slug, keycloak_user_id, group_names=group_names, realm_slug=realm_slug
+        db,
+        app_slug,
+        keycloak_user_id,
+        group_names=group_names,
+        realm_slug=realm_slug,
+        group_credential_id=group_credential_id,
     )
     if source == "group_excluded":
         raise GroupCredentialExcludedError(
@@ -295,6 +358,8 @@ __all__ = [
     "get_user_credential",
     "has_user_override",
     "get_effective_credential",
+    "group_account_choices",
+    "account_choice_payload",
     "needs_individual_credential_setup",
     "resolve_credential",
     "set_user_credential",

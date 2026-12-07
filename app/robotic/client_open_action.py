@@ -49,6 +49,10 @@ from app.robotic.session_cookie_hop import (
 from app.sso_settings import Settings, get_settings
 from app.subdomain.subdomain_service import get_app_by_slug
 from app.testing_framework.throttle import throttle_retry_after_key
+from app.vault.user_app_credential_service import (
+    account_choice_payload,
+    group_account_choices,
+)
 from app.web.flash import flash_redirect
 from app.web.sessions_service import app_cookie_diagnostics, touch_app_session
 from app.web.user_context import UserContext, require_user_enriched
@@ -61,6 +65,8 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["robotic"], dependencies=[Depends(require_user_enriched)])
 
 _APPS_CATALOGUE = "/apps"
+# Query parameter carrying the group shared account picked in the portal.
+_ACCOUNT_PARAM = "account"
 
 
 def _client_ip(request: Request) -> str:
@@ -438,6 +444,58 @@ def _cookie_json_open(
     return response
 
 
+def _parse_account_id(raw: str | None) -> int | None:
+    value = (raw or "").strip()
+    if not value.isdigit():
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+def _account_prompt_url(slug: str) -> str:
+    return f"{_APPS_CATALOGUE}?{urlencode({'account_prompt': slug})}"
+
+
+def _chosen_group_account(
+    db: Session, app, user: UserContext, request: Request
+) -> tuple[int | None, list]:
+    """Return ``(group_credential_id, choices)`` for this open.
+
+    ``choices`` is non-empty only when the user holds several group shared
+    accounts for the app. Then ``group_credential_id`` is the ``?account=``
+    value if it names one of them, else ``None`` (the user must pick).
+    """
+    choices = group_account_choices(
+        db,
+        app,
+        user.keycloak_user_id,
+        group_names=user.groups,
+        realm_slug=user.realm_slug,
+    )
+    if not choices:
+        return None, []
+    picked = _parse_account_id(request.query_params.get(_ACCOUNT_PARAM))
+    if picked is not None and picked in {c.id for c in choices}:
+        return picked, choices
+    return None, choices
+
+
+def _account_choice_required(request: Request, slug: str, choices: list) -> Response:
+    """Several group accounts and none picked: ask the user in the portal."""
+    if _wants_json(request):
+        return JSONResponse(
+            {
+                "error": "account_choice_required",
+                "message": "Choisissez le compte avec lequel ouvrir cette application.",
+                "choices": account_choice_payload(choices),
+            },
+            status_code=409,
+        )
+    return RedirectResponse(url=_account_prompt_url(slug), status_code=303)
+
+
 @router.get("/api/internal/impersonate/{slug}")
 async def client_impersonate(
     slug: str,
@@ -460,6 +518,12 @@ async def client_impersonate(
             status_code=400,
         )
 
+    group_credential_id, choices = (
+        _chosen_group_account(db, app, user, request) if app is not None else (None, [])
+    )
+    if choices and group_credential_id is None:
+        return _account_choice_required(request, slug, choices)
+
     try:
         result = await impersonate(
             db,
@@ -471,6 +535,7 @@ async def client_impersonate(
             group_names=user.groups,
             realm_slug=user.realm_slug,
             client_headers=_browser_fingerprint_headers(request),
+            group_credential_id=group_credential_id,
         )
     except ImpersonationError as exc:
         return _impersonation_error_response(exc, request=request, settings=settings)
