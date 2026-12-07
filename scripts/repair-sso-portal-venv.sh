@@ -82,6 +82,10 @@ sudo -u "$USER" env PYTHONPATH="$INSTALL_DIR" bash -c \
 log "=== Restart sso-portal ==="
 systemctl restart sso-portal
 sleep 2
-curl -sf "http://127.0.0.1:8000/api/health" && echo "" || die "healthcheck KO"
+if curl -sf "http://127.0.0.1:8000/api/health"; then
+  echo ""
+else
+  die "healthcheck KO"
+fi
 
 log "Terminé."
