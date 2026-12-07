@@ -29,9 +29,9 @@ _HEX_COLOR = re_safe.compile(r"^#[0-9A-Fa-f]{6}$")
 DEFAULTS: dict[str, Any] = {
     "company_name": "Portail sécurisé",
     "page_title": "Connexion",
-    "accent_color": "#10b981",  # primary — buttons, nav active
-    "secondary_color": "#059669",  # gradients / dim surfaces
-    "highlight_color": "#34d399",  # hover, focus, emphasis
+    "accent_color": "#3d5bdb",  # primary — buttons, focus, selection
+    "secondary_color": "#2a3fa8",  # pressed / dim surfaces
+    "highlight_color": "#7b93ff",  # hover, emphasis
     "default_theme": "dark",
     "welcome_text": None,
     "footer_text": None,
@@ -59,6 +59,49 @@ def _rgba(color: str, alpha: float) -> str:
     return f"rgba({r},{g},{b},{alpha})"
 
 
+ON_ACCENT_DARK = "#04130d"
+ON_ACCENT_LIGHT = "#ffffff"
+
+
+def _relative_luminance(color: str) -> float:
+    def channel(v: int) -> float:
+        c = v / 255
+        return c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4
+
+    r, g, b = _hex_to_rgb(color)
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def _contrast_ratio(a: str, b: str) -> float:
+    la, lb = _relative_luminance(a), _relative_luminance(b)
+    return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
+
+
+def on_accent_color(accent: str) -> str:
+    """Text color for labels drawn on ``accent`` (buttons, avatars, active tabs).
+
+    Picks whichever of white / near-black reads better, so a light brand color
+    (default emerald: white is 2.5:1) never ships unreadable button labels.
+    """
+    if _contrast_ratio(ON_ACCENT_LIGHT, accent) >= _contrast_ratio(ON_ACCENT_DARK, accent):
+        return ON_ACCENT_LIGHT
+    return ON_ACCENT_DARK
+
+
+# Palettes that mean "no company colors": the v3 product palette and the v2
+# emerald one (the old column default, stored by every branding save before v3).
+PRODUCT_PALETTES: frozenset[tuple[str, str, str]] = frozenset(
+    {
+        (DEFAULTS["accent_color"], DEFAULTS["secondary_color"], DEFAULTS["highlight_color"]),
+        ("#10b981", "#059669", "#34d399"),
+    }
+)
+
+
+def is_product_palette(primary: str, secondary: str, highlight: str) -> bool:
+    return (primary.lower(), secondary.lower(), highlight.lower()) in PRODUCT_PALETTES
+
+
 def branding_css_vars(
     primary: str,
     secondary: str,
@@ -67,9 +110,14 @@ def branding_css_vars(
     theme: str = "dark",
 ) -> str:
     """
-    Inline CSS custom properties so company colors replace the hard-coded green
-    token set (``--accent``, ``--accent-h``, ``--accent-dim``, muted/glow/border).
+    Inline CSS custom properties so company colors replace the token accent set
+    (``--accent``, ``--accent-h``, ``--accent-dim``, muted/glow/border).
+
+    The product palette emits nothing: bastion-tokens.css then supplies a
+    per-theme accent (#7b93ff dark, #3d5bdb light) that one inline value cannot.
     """
+    if is_product_palette(primary, secondary, highlight):
+        return ""
     muted_a = 0.08 if theme == "light" else 0.12
     glow_a = 0.15 if theme == "light" else 0.30
     border_a = 0.28 if theme == "light" else 0.35
@@ -79,6 +127,7 @@ def branding_css_vars(
         f"--brand-secondary:{secondary};"
         f"--brand-highlight:{highlight};"
         f"--accent:{primary};"
+        f"--on-accent:{on_accent_color(primary)};"
         f"--accent-h:{highlight};"
         f"--accent-dim:{secondary};"
         f"--accent-muted:{_rgba(primary, muted_a)};"

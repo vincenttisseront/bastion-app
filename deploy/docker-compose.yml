@@ -13,6 +13,8 @@ services:
   bastion-app-migrate:
     image: ${BASTION_MIGRATE_IMAGE:-vincenttisseront/bastion-pro-migrate:latest}
     user: "0:0"
+    security_opt:
+      - no-new-privileges:true
     command:
       - /bin/sh
       - -c
@@ -64,6 +66,8 @@ services:
   postgres:
     image: postgres:16-alpine@sha256:81e77a4833487b8132fe4b00bedd39dc3f74b8641e387f19312a48f7de218c2e
     entrypoint: ["/bin/sh", "/bastion-entrypoint.sh"]
+    security_opt:
+      - no-new-privileges:true
     command: ["postgres"]
     environment:
       POSTGRES_USER: ${HOT_STORE_PG_USER:-bastion_hot}
@@ -146,6 +150,11 @@ services:
 
   oauth2-proxy-core:
     image: quay.io/oauth2-proxy/oauth2-proxy:${OAUTH2_PROXY_IMAGE_TAG:-v7.7.1}
+    security_opt:
+      - no-new-privileges:true
+    # Distroless nonroot binary on :4180 — needs no capability.
+    cap_drop:
+      - ALL
     env_file:
       - path: ${OAUTH2_CORE_ENV_FILE:-.env.oauth2-core}
         required: false
@@ -244,6 +253,8 @@ services:
   acme-companion:
     image: neilpang/acme.sh:3.1.6@sha256:fd072646a6acf330795e63ff231ec9fd65d80ca00ddaa83ca10617ab7fd48a9b
     container_name: bastion-acme
+    security_opt:
+      - no-new-privileges:true
     env_file:
       - path: ${ACME_ENV_FILE:-.env.acme}
         required: false

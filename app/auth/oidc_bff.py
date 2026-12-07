@@ -607,12 +607,83 @@ def _record_failed_attempt(
     reason: str,
     action: str = "oidc_login_failed",
     detail: str | None = None,
+    extra: dict[str, Any] | None = None,
 ) -> None:
     _record_login_failure(ctx.client_ip, ctx.username)
     payload: dict[str, Any] = {"realm": ctx.realm_slug, "reason": reason}
     if detail:
         payload["detail"] = detail[:300]
+    if extra:
+        payload.update(extra)
     _audit(ctx, action, payload)
+
+
+def _known_account_realms(ctx: _LoginCtx) -> dict[str, Any]:
+    """Where Bastion knows this identifier (email or username), for the audit.
+
+    Admin-only diagnostics: the login page keeps its generic message, so this
+    does not help enumerate accounts. A typical finding is an account that
+    lives in another realm than the tab the user picked.
+    """
+    from app.models import BastionAccount
+
+    ident = (ctx.username or "").strip().lower()
+    if not ident:
+        return {}
+    rows = (
+        ctx.db.query(BastionAccount, RealmConfig.slug)
+        .join(RealmConfig, RealmConfig.id == BastionAccount.realm_id)
+        .filter(
+            or_(
+                func.lower(BastionAccount.email) == ident,
+                func.lower(BastionAccount.username) == ident,
+            )
+        )
+        .all()
+    )
+    if not rows:
+        return {"bastion_account": "inconnu"}
+    out: dict[str, Any] = {"known_in_realms": sorted({slug for _acc, slug in rows})}
+    here = [acc for acc, slug in rows if slug == ctx.realm_slug]
+    if not here:
+        out["hint"] = (
+            f"compte connu dans {', '.join(out['known_in_realms'])}, "
+            f"pas dans le realm {ctx.realm_slug} (mauvais onglet de connexion ?)"
+        )
+        return out
+    acc = here[0]
+    out["account_status"] = acc.status
+    out["keycloak_username"] = acc.username
+    if (acc.email or "").strip().lower() == ident and (acc.username or "").strip().lower() != ident:
+        out["matched_on"] = "email"
+    if acc.disabled_at is not None:
+        out["account_disabled_reason"] = acc.disabled_reason or "désactivé"
+    if acc.password_changed_at is not None:
+        out["password_changed_at"] = acc.password_changed_at.isoformat()
+    return out
+
+
+def _invalid_credentials_diagnostics(
+    ctx: _LoginCtx, exc: InvalidCredentialsError
+) -> dict[str, Any]:
+    """Audit details for a Keycloak password refusal (never the password)."""
+    out: dict[str, Any] = {
+        "identifier_kind": "email" if "@" in (ctx.username or "") else "username",
+    }
+    if exc.keycloak_realm:
+        out["keycloak_realm"] = exc.keycloak_realm
+    if exc.http_status:
+        out["keycloak_status"] = exc.http_status
+    if exc.keycloak_message:
+        out["keycloak_message"] = exc.keycloak_message
+    elif str(exc):
+        # Our own label (e.g. "Identifiants incomplets"), not Keycloak's text.
+        out["error"] = str(exc)[:200]
+    try:
+        out.update(_known_account_realms(ctx))
+    except Exception:  # diagnostics must never break the login path
+        logger.exception("oidc_login diagnostics lookup failed realm=%s", ctx.realm_slug)
+    return out
 
 
 def _totp_setup_display_from_attempt(
@@ -633,11 +704,18 @@ def _totp_setup_display_from_attempt(
     return str(blob.get("secret_display") or ""), str(blob.get("qr_data_url") or "")
 
 
-def _failure_rejection(ctx: _LoginCtx, *, reason: str, action: str, **page: Any) -> _LoginRejected:
+def _failure_rejection(
+    ctx: _LoginCtx,
+    *,
+    reason: str,
+    action: str,
+    extra: dict[str, Any] | None = None,
+    **page: Any,
+) -> _LoginRejected:
     ban_eval = evaluate_login_attempt(
         ctx.db, ip=ctx.client_ip, username=ctx.username, success=False
     )
-    _record_failed_attempt(ctx, reason=reason, action=action)
+    _record_failed_attempt(ctx, reason=reason, action=action, extra=extra)
     if ban_eval.ban is not None:
         return _LoginRejected(403, _GENERIC_AUTH_BLOCKED, **page)
     return _LoginRejected(401, _GENERIC_AUTH_FAILURE, **page)
@@ -741,12 +819,17 @@ async def _run_login_step(ctx: _LoginCtx, password: str) -> LoginStepResult:
         raise _failure_rejection(
             ctx, reason="invalid_otp", action="oidc_login_otp_failed", **page
         ) from None
-    except InvalidCredentialsError:
+    except InvalidCredentialsError as exc:
+        extra = _invalid_credentials_diagnostics(ctx, exc)
         logger.warning(
-            "oidc_login invalid_credentials realm=%s user=%s", ctx.realm_slug, ctx.log_user
+            "oidc_login invalid_credentials realm=%s user=%s kc_realm=%s kc_message=%s",
+            ctx.realm_slug,
+            ctx.log_user,
+            sanitize_log_value(extra.get("keycloak_realm") or "-"),
+            sanitize_log_value(extra.get("keycloak_message") or "-"),
         )
         raise _failure_rejection(
-            ctx, reason="invalid_credentials", action="oidc_login_failed"
+            ctx, reason="invalid_credentials", action="oidc_login_failed", extra=extra
         ) from None
     except UnsupportedAuthFlowError as exc:
         detail = str(exc) or "unsupported_flow"

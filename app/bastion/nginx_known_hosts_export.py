@@ -60,6 +60,8 @@ def _infra_fqdns_from_export(settings: Settings) -> set[str]:
 def collect_known_hostnames(db: Session, settings: Settings) -> list[str]:
     """Portal + loopback + enabled app FQDNs + infra proxy server_names."""
     # Never include IPv6 (::1) — colons are invalid as nginx map keys.
+    from app.bastion.redirect_fqdns import active_redirect_fqdns
+
     known: set[str] = {"127.0.0.1", "localhost"}
     portal = normalize_hostname(settings.portal_domain)
     if portal:
@@ -71,6 +73,7 @@ def collect_known_hostnames(db: Session, settings: Settings) -> list[str]:
         fqdn = normalize_hostname(app.public_fqdn)
         if fqdn:
             known.add(fqdn)
+            known.update(active_redirect_fqdns(app))
     known.update(_infra_fqdns_from_export(settings))
     try:
         from app.mail.mta_sts_service import iter_mta_sts_acme_domains

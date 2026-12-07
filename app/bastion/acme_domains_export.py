@@ -104,20 +104,27 @@ def build_acme_domains_manifest(db: Session, settings: Settings) -> dict[str, An
 
 
 def _collect_app_acme_domains(db: Session, settings: Settings, add) -> None:
-    for app in iter_subdomain_proxy_apps(db):
-        add(
-            fqdn=app.public_fqdn,
-            slug=app.slug,
-            family="subdomain_proxy",
-            upstream_url=app.upstream_url or "",
-        )
-    for app in iter_public_proxy_apps(db):
-        add(
-            fqdn=app.public_fqdn,
-            slug=app.slug,
-            family="public_proxy",
-            upstream_url=app.upstream_url or "",
-        )
+    from app.bastion.redirect_fqdns import active_redirect_fqdns
+
+    by_family = (
+        ("subdomain_proxy", iter_subdomain_proxy_apps(db)),
+        ("public_proxy", iter_public_proxy_apps(db)),
+    )
+    for family, apps in by_family:
+        for app in apps:
+            add(
+                fqdn=app.public_fqdn,
+                slug=app.slug,
+                family=family,
+                upstream_url=app.upstream_url or "",
+            )
+    # Redirect aliases need a certificate + :443 terminator too (the 301 is
+    # answered on :8080 behind it). Added after every canonical FQDN so an
+    # alias never shadows another app's main domain.
+    for family, apps in by_family:
+        for app in apps:
+            for alias in active_redirect_fqdns(app):
+                add(fqdn=alias, slug=app.slug, family=family)
     try:
         from app.mail.mta_sts_service import iter_mta_sts_acme_domains
 
@@ -144,12 +151,25 @@ def _collect_infra_acme_domains(settings: Settings, add) -> None:
 def _enrich_manifest_providers(
     db: Session, settings: Settings, manifest: dict[str, Any]
 ) -> dict[str, Any]:
-    """Attach per-domain provider/challenge from CertificateDomain (hybrid ACME)."""
+    """Attach per-domain provider/challenge from CertificateDomain (hybrid ACME).
+
+    Multi-domain: FQDNs under a managed domain also carry ``managed_domain``
+    and, when that domain has its own Cloudflare zone (or is not the default
+    one), ``cf_zone_id`` — reconcile-certs.sh exports it per FQDN so DNS-01
+    never targets the global zone of another apex. No key → global zone.
+
+    Per-domain ACME overrides follow the same rule (key absent = inherit the
+    global value): ``acme_enabled``, ``acme_ca``, ``cf_account_id`` and
+    ``cf_credentials`` — the name of ``acme-credentials/<domain>.env``
+    holding the domain's own token (never the token itself: this manifest
+    is readable by nginx).
+    """
     from app.acme.certificate_domain_service import (
         get_certificate_domain,
         provider_challenge,
         resolve_provider_for_domain,
     )
+    from app.managed_domain_service import acme_hint_for_fqdn
 
     for entry in manifest.get("domains") or []:
         if not isinstance(entry, dict):
@@ -163,7 +183,26 @@ def _enrich_manifest_providers(
         )
         entry["provider"] = provider
         entry["challenge"] = provider_challenge(provider)
+        hint = acme_hint_for_fqdn(db, fqdn)
+        if hint is not None:
+            entry["managed_domain"] = hint.domain
+            if hint.cf_zone_id or not hint.is_default:
+                entry["cf_zone_id"] = hint.cf_zone_id
+            _add_acme_overrides(entry, hint)
     return manifest
+
+
+def _add_acme_overrides(entry: dict[str, Any], hint: Any) -> None:
+    if hint.acme_enabled is not None:
+        entry["acme_enabled"] = bool(hint.acme_enabled)
+    if hint.acme_ca:
+        entry["acme_ca"] = hint.acme_ca
+    if hint.has_own_token:
+        entry["cf_credentials"] = hint.domain
+        # Own token = own Cloudflare account: "" stops the global account.
+        entry["cf_account_id"] = hint.cf_account_id
+    elif hint.cf_account_id:
+        entry["cf_account_id"] = hint.cf_account_id
 
 
 def write_acme_domains_export(db: Session, settings: Settings) -> Path:

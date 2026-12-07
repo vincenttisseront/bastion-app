@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app import re_safe
 from app.access_modes import normalize_access_mode
 from app.bastion.nginx_error_pages import server_error_pages_lines
+from app.bastion.redirect_fqdns import active_redirect_fqdns, generate_redirect_server_block
 from app.bastion.upstream_proxy import upstream_origin
 from app.bastion.upstream_tls import (
     nginx_proxy_ssl_verify_directive,
@@ -55,6 +56,7 @@ def public_proxy_inventory_entry(app: App) -> dict[str, Any]:
         "slug": app.slug,
         "label": app.label,
         "public_fqdn": fqdn,
+        "redirect_fqdns": active_redirect_fqdns(app),
         "upstream_url": (app.upstream_url or "").rstrip("/") + "/",
         "upstream_host": _upstream_host(app.upstream_url or ""),
         "access_mode": "public_proxy",
@@ -156,7 +158,7 @@ def generate_public_proxy_server_block(app: App) -> str:
         "}",
         "",
     ]
-    return "\n".join(lines)
+    return "\n".join(lines) + generate_redirect_server_block(app)
 
 
 def generate_public_proxy_apps_nginx(db: Session) -> str:

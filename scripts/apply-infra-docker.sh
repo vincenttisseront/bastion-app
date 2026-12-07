@@ -203,7 +203,7 @@ EOS
   if docker compose ps --status running --services 2>/dev/null | grep -qx acme-companion; then
     mkdir -p "$CERTS_HOST"
     date -u +%Y-%m-%dT%H:%M:%SZ > "${CERTS_HOST}/.reconcile_request" 2>/dev/null \
-      || echo "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${CERTS_HOST}/.reconcile_request"
+      || date -u +%Y-%m-%dT%H:%M:%SZ > "${CERTS_HOST}/.reconcile_request"
     echo "ACME: signal .reconcile_request écrit (${CERTS_HOST}) — émission async via sidecar"
   fi
 else

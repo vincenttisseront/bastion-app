@@ -29,7 +29,7 @@
   var dialogEl = null;
   var pendingResolve = null;
   var previousFocus = null;
-  var mode = 'confirm'; // confirm | alert | password | prompt
+  var mode = 'confirm'; // confirm | alert | password | prompt | select
   var passwordInput = null;
   var passwordErrorEl = null;
   var promptInput = null;
@@ -38,6 +38,8 @@
   var listenersBound = false;
   var passwordOnConfirm = null;
   var rememberInput = null;
+  var selectInput = null;
+  var selectOnConfirm = null;
 
   function refreshRefs() {
     root = document.getElementById('bastion-modal');
@@ -107,6 +109,7 @@
     promptInput = null;
     promptErrorEl = null;
     promptRequired = false;
+    selectInput = null;
   }
 
   function renderList(list) {
@@ -235,6 +238,45 @@
     }
   }
 
+  // options.options: [{ value, label }]; options.value preselects one.
+  function renderSelectField(options) {
+    var label = options.label || BastionI18n.t('Choix');
+    var selected = options.value == null ? '' : String(options.value);
+    var items = (options.options || [])
+      .map(function (opt) {
+        var value = String(opt && opt.value != null ? opt.value : '');
+        return (
+          '<option value="' + escapeHtml(value) + '"' +
+          (value === selected ? ' selected' : '') + '>' +
+          escapeHtml(opt && opt.label != null ? opt.label : value) +
+          '</option>'
+        );
+      })
+      .join('');
+    extraEl.innerHTML =
+      '<div class="bastion-modal-select-form">' +
+      '<div class="form-group">' +
+      '<label class="form-label" for="bastion-modal-select">' +
+      escapeHtml(label) +
+      '</label>' +
+      '<select id="bastion-modal-select" class="form-select">' + items + '</select>' +
+      (options.help
+        ? '<p class="form-help" style="margin-top:var(--sp-2);">' + escapeHtml(options.help) + '</p>'
+        : '') +
+      '</div>' +
+      '</div>';
+    extraEl.hidden = false;
+    selectInput = document.getElementById('bastion-modal-select');
+    if (selectInput) {
+      selectInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          confirmFromUi();
+        }
+      });
+    }
+  }
+
   function showPasswordError(text) {
     passwordErrorEl = document.getElementById('bastion-modal-password-error') || passwordErrorEl;
     if (!passwordErrorEl) return;
@@ -288,6 +330,21 @@
         }
       }
       finishClose({ ok: true, password: passwordValue, remember: rememberChecked() });
+      return;
+    }
+    if (mode === 'select') {
+      selectInput = document.getElementById('bastion-modal-select') || selectInput;
+      var selectValue = selectInput ? String(selectInput.value || '') : '';
+      if (!selectValue) return;
+      // Runs inside the confirm click: callers may window.open() here.
+      if (typeof selectOnConfirm === 'function') {
+        try {
+          if (selectOnConfirm(selectValue) === false) return;
+        } catch (err) {
+          return;
+        }
+      }
+      finishClose(selectValue);
       return;
     }
     if (mode === 'prompt') {
@@ -350,6 +407,7 @@
     if (promptInput) promptInput.value = '';
     clearExtra();
     passwordOnConfirm = null;
+    selectOnConfirm = null;
     rememberInput = null;
     if (confirmBtn) confirmBtn.disabled = false;
     if (previousFocus && typeof previousFocus.focus === 'function') {
@@ -382,6 +440,8 @@
       });
     } else if (mode === 'prompt') {
       finishClose(result ? (promptInput ? promptInput.value : '') : null);
+    } else if (mode === 'select') {
+      finishClose(null);
     } else {
       finishClose(Boolean(result));
     }
@@ -470,6 +530,35 @@
     });
   };
 
+  // Destructive action guarded by typing an exact value (slug, name).
+  // Resolves true only when the typed text matches; re-asks on a mismatch.
+  window.bastionConfirmTyped = function (options) {
+    options = options || {};
+    var expected = String(options.expected || '');
+    return new Promise(function (resolve) {
+      function ask(error) {
+        window.bastionPrompt({
+          title: options.title,
+          label: options.label,
+          message:
+            (options.message || '') +
+            '\n\n' + BastionI18n.t('Saisissez {value} pour confirmer.').replace('{value}', expected) +
+            (error ? '\n\n' + error : ''),
+          placeholder: expected,
+          confirmLabel: options.confirmLabel,
+        }).then(function (value) {
+          if (value == null) { resolve(false); return; }
+          if (String(value).trim() !== expected) {
+            ask(BastionI18n.t('Le texte saisi ne correspond pas.'));
+            return;
+          }
+          resolve(true);
+        });
+      }
+      ask('');
+    });
+  };
+
   window.bastionPasswordPrompt = function (options) {
     options = options || {};
     if (!ensureDom()) {
@@ -497,6 +586,38 @@
     setTimeout(function () {
       passwordInput = document.getElementById('bastion-modal-password');
       if (passwordInput) passwordInput.focus();
+      else confirmBtn.focus();
+    }, 0);
+    return new Promise(function (resolve) {
+      pendingResolve = resolve;
+    });
+  };
+  // Dropdown choice. Resolves the selected value, or null when cancelled.
+  // options.onConfirm(value) runs inside the confirm click (user gesture).
+  window.bastionSelectPrompt = function (options) {
+    options = options || {};
+    if (!ensureDom()) {
+      return Promise.resolve(null);
+    }
+    if (pendingResolve) close(false);
+    mode = 'select';
+    selectOnConfirm = typeof options.onConfirm === 'function' ? options.onConfirm : null;
+    previousFocus = document.activeElement;
+    titleEl.textContent = options.title || BastionI18n.t('Choix');
+    messageEl.innerHTML = formatMessage(options.message || '');
+    renderSelectField(options);
+    confirmBtn.textContent = options.confirmLabel || BastionI18n.t('Valider');
+    confirmBtn.className = 'btn btn-secondary';
+    confirmBtn.disabled = false;
+    cancelBtn.hidden = false;
+    cancelBtn.textContent = options.cancelLabel || BastionI18n.t('Annuler');
+    root.hidden = false;
+    root.setAttribute('aria-hidden', 'false');
+    root.classList.add('is-open');
+    document.body.classList.add('bastion-modal-open');
+    setTimeout(function () {
+      selectInput = document.getElementById('bastion-modal-select');
+      if (selectInput) selectInput.focus();
       else confirmBtn.focus();
     }, 0);
     return new Promise(function (resolve) {

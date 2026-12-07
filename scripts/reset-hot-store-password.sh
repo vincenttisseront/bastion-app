@@ -23,7 +23,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 ENV_FILE="${ENV_FILE:-.env}"
-COMPOSE=(${COMPOSE_CMD:-docker compose})
+read -r -a COMPOSE <<< "${COMPOSE_CMD:-docker compose}"
 MODE=""
 NEW_PASSWORD=""
 FORCE=0

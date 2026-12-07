@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
-from app.access_modes import app_launch_url
+from app.access_modes import app_launch_url, uses_cookie_impersonation
 from app.admin.activesync_devices import serialize_device
 from app.audit import log_action
 from app.database import get_db
@@ -85,7 +85,11 @@ def _effective_tiles(db: Session, user: UserContext) -> list[dict]:
     from app.robotic.identity_password_cache import (
         is_enabled_for as is_identity_cache_enabled,
     )
-    from app.vault.user_app_credential_service import needs_individual_credential_setup
+    from app.vault.user_app_credential_service import (
+        account_choice_payload,
+        group_account_choices,
+        needs_individual_credential_setup,
+    )
     from app.web.app_logos import logo_public_url
     from app.web.portal_enrichment import enrich_tile
 
@@ -113,6 +117,20 @@ def _effective_tiles(db: Session, user: UserContext) -> list[dict]:
                 username=user.username,
                 identity_format=getattr(entry.app, "identity_format", None),
             )
+        # Several companies (groups) with their own shared account for this app:
+        # the portal asks which one to open it with. Only cookie-impersonation
+        # drivers log in per open; header drivers keep the priority rule.
+        account_choices: list[dict] = []
+        if can_launch and uses_cookie_impersonation(entry.app):
+            account_choices = account_choice_payload(
+                group_account_choices(
+                    db,
+                    entry.app,
+                    user.keycloak_user_id,
+                    group_names=user.groups,
+                    realm_slug=user.realm_slug,
+                )
+            )
         tile = {
             "id": entry.app.id,
             "slug": entry.app.slug,
@@ -128,6 +146,7 @@ def _effective_tiles(db: Session, user: UserContext) -> list[dict]:
             "identity_cache_enabled": is_identity_cache_enabled(entry.app),
             "identity_cached": False,
             "launch_url": app_launch_url(entry.app),
+            "account_choices": account_choices,
             "logo_url": logo_public_url(entry.app),
             "tile_icon": entry.app.tile_icon,
         }
@@ -232,7 +251,10 @@ def apps_portal(
     for tile in tiles:
         tile["is_favorite"] = tile.get("id") in fav_set
     locale = get_request_locale(request)
-    sections = build_apps_sections(tiles, favorite_ids=favorite_ids, locale=locale)
+    # No empty « Accès rapides » block: favourites appear first once there are some.
+    sections = build_apps_sections(
+        tiles, favorite_ids=favorite_ids, show_empty_favorites=False, locale=locale
+    )
     as_ctx = _portal_activesync_context(db, user)
     return render(
         "portal/apps.html",

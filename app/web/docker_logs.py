@@ -13,6 +13,9 @@ from app.web.container_logs_settings import ContainerLogsConfig
 logger = logging.getLogger(__name__)
 
 _MAX_FRAME_BYTES = 256 * 1024
+# Follow mode streams for as long as the client watches: no read timeout, but an
+# unreachable socket proxy must fail fast instead of hanging the request.
+FOLLOW_TIMEOUT = httpx.Timeout(connect=10.0, read=None, write=10.0, pool=10.0)
 
 
 def docker_logs_whitelist(cfg: ContainerLogsConfig) -> list[str]:
@@ -204,7 +207,7 @@ async def iter_container_log_follow(
     url = f"{base}/containers/{name}/logs"
     buf = bytearray()
     try:
-        async with httpx.AsyncClient(timeout=None) as client:
+        async with httpx.AsyncClient(timeout=FOLLOW_TIMEOUT) as client:
             async with client.stream("GET", url, params=params) as resp:
                 if resp.status_code == 404:
                     raise HTTPException(status_code=403, detail="Forbidden")

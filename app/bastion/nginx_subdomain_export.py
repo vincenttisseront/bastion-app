@@ -19,6 +19,7 @@ from app.access_modes import normalize_access_mode
 from app.bastion.bastion_fields import normalize_sso_bridge
 from app.bastion.m2m_policy import bypass_paths_for_app
 from app.bastion.nginx_error_pages import error_page_lines, server_error_pages_lines
+from app.bastion.redirect_fqdns import active_redirect_fqdns, generate_redirect_server_block
 from app.bastion.upstream_proxy import upstream_origin
 from app.bastion.upstream_tls import (
     nginx_proxy_ssl_verify_directive,
@@ -109,6 +110,7 @@ def subdomain_app_inventory_entry(app: App, settings: Settings) -> dict[str, Any
         "slug": app.slug,
         "label": app.label,
         "public_fqdn": fqdn,
+        "redirect_fqdns": active_redirect_fqdns(app),
         "upstream_url": (app.upstream_url or "").rstrip("/") + "/",
         "upstream_host": _upstream_host(app.upstream_url or ""),
         "realm_slug": realm,
@@ -906,7 +908,7 @@ def generate_subdomain_server_block(app: App, settings: Settings) -> str:
             "",
         ]
     )
-    return "\n".join(lines)
+    return "\n".join(lines) + generate_redirect_server_block(app)
 
 
 def generate_subdomain_apps_nginx(db: Session, settings: Settings) -> str:

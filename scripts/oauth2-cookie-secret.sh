@@ -72,7 +72,7 @@ cmd_ensure_cfg() {
   )"
   local need_new=0
   case "$current" in
-    ""|REPLACE*|CHANGE*|changeme*|CHANGEME*|GENERATE*) need_new=1 ;;
+    ""|REPLACE*|CHANGE*|changeme*|GENERATE*) need_new=1 ;;
   esac
   if [[ "$need_new" -eq 0 ]]; then
     local tmp

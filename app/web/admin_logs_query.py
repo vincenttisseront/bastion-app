@@ -7,7 +7,7 @@ import json
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import String, cast, distinct, or_
+from sqlalchemy import String, cast, distinct, func, or_
 from sqlalchemy.orm import Session
 
 from app.audit import derive_severity
@@ -403,6 +403,61 @@ def _matches_domain_filter(entry: dict[str, Any], domains: list[str] | None) -> 
 
 def list_admin_log_entries(
     db: Session,
+    **kwargs: Any,
+) -> tuple[list[dict], int, list[str]]:
+    """Filtered audit entries page, exact total and distinct actions.
+
+    Keyword arguments are those of :func:`list_admin_log_page` (``count_cap`` excepted):
+    the total is always exact here, as exports and recaps report it as such.
+    """
+    kwargs.pop("count_cap", None)
+    entries, total, _capped, action_choices = list_admin_log_page(db, **kwargs)
+    return entries, total, action_choices
+
+
+def _action_choices(db: Session) -> list[str]:
+    from app.web.admin_logs_cache import cached_choice
+
+    def _compute() -> list[str]:
+        return [
+            row[0]
+            for row in db.query(distinct(AuditLog.action)).order_by(AuditLog.action).all()
+            if row[0]
+        ]
+
+    return cached_choice(db, "actions", None, _compute)
+
+
+def _page_total(
+    db: Session,
+    base,
+    *,
+    rows_on_page: int,
+    limit: int,
+    offset: int,
+    count_cap: int | None,
+) -> tuple[int, bool]:
+    """Total matching rows, and whether it is only a lower bound.
+
+    A short page already gives the exact total, which saves a second scan — the
+    costly case being a rare search term that matches nothing past the first page.
+    Otherwise ``count_cap`` (when given) bounds the count to ``offset + count_cap``
+    rows so a frequent term stops scanning early instead of counting the table.
+    """
+    if rows_on_page < limit and (rows_on_page or offset == 0):
+        return offset + rows_on_page, False
+    if count_cap is None:
+        return base.order_by(None).count(), False
+    ceiling = offset + count_cap
+    bounded = base.with_entities(AuditLog.id).order_by(None).limit(ceiling + 1).subquery()
+    counted = int(db.query(func.count()).select_from(bounded).scalar() or 0)
+    if counted > ceiling:
+        return ceiling, True
+    return counted, False
+
+
+def list_admin_log_page(
+    db: Session,
     *,
     action: str | None = None,
     actor: str | None = None,
@@ -420,7 +475,15 @@ def list_admin_log_entries(
     limit: int = 50,
     offset: int = 0,
     locale: str | None = None,
-) -> tuple[list[dict], int, list[str]]:
+    count_cap: int | None = None,
+) -> tuple[list[dict], int, bool, list[str]]:
+    """Like :func:`list_admin_log_entries`, plus a ``capped`` flag.
+
+    ``count_cap`` only applies to substring filters (``q``, ``detail_kw``, ``actor``,
+    ``ip``), which no index serves: an exact count would read the whole table.
+    When the count hits the cap, the returned total is a lower bound and
+    ``capped`` is True.
+    """
     statuses = parse_status_list(status)
     domain_list = parse_domain_list(domains)
     sev_list = parse_severity_list(severities)
@@ -448,16 +511,23 @@ def list_admin_log_entries(
         event_code=event_code,
     )
 
-    action_choices = [
-        row[0]
-        for row in db.query(distinct(AuditLog.action)).order_by(AuditLog.action).all()
-        if row[0]
-    ]
+    action_choices = _action_choices(db)
 
     if not need_python:
-        total = base.count()
         rows = base.offset(offset).limit(limit).all()
-        return [serialize_audit_row(r, locale=locale) for r in rows], total, action_choices
+        substring_filtered = any(
+            (v or "").strip() for v in (q, detail_kw, actor, ip)
+        )
+        total, capped = _page_total(
+            db,
+            base,
+            rows_on_page=len(rows),
+            limit=limit,
+            offset=offset,
+            count_cap=count_cap if substring_filtered else None,
+        )
+        entries = [serialize_audit_row(r, locale=locale) for r in rows]
+        return entries, total, capped, action_choices
 
     rows = base.limit(5000).all()
     entries = [serialize_audit_row(r, locale=locale) for r in rows]
@@ -476,7 +546,7 @@ def list_admin_log_entries(
         ]
     total = len(entries)
     page = entries[offset : offset + limit]
-    return page, total, action_choices
+    return page, total, False, action_choices
 
 
 def count_uncatalogued_types(

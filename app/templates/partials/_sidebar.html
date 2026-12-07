@@ -1,7 +1,7 @@
-<aside class="sidebar" aria-label="{{ _('Navigation principale') }}">
+<aside class="sidebar" id="app-sidebar" aria-label="{{ _('Navigation principale') }}">
   <div class="sidebar-brand">
     <div class="brand-icon" aria-hidden="true">
-      <svg width="20" height="20" fill="none" stroke="#fff" stroke-width="2" viewBox="0 0 24 24">
+      <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
         <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
       </svg>
     </div>
@@ -53,7 +53,7 @@
     )) | int %}
     {% set pending_nav_open = path.startswith('/admin/pending-hosts') or path.startswith('/admin/pending-users') or path.startswith('/admin/pending-devices') or path.startswith('/admin/access-requests') %}
     {% set general_open = path.startswith('/admin/branding') or path.startswith('/admin/configuration') or path.startswith('/admin/setup-wizard') or path.startswith('/admin/assistant') %}
-    {% set access_open = path.startswith('/admin/realms') or path.startswith('/admin/rbac') or path == '/admin/security' or path.startswith('/admin/security/waf') or path.startswith('/admin/acme') %}
+    {% set access_open = path.startswith('/admin/realms') or path.startswith('/admin/rbac') or path == '/admin/security' or path.startswith('/admin/security/waf') or path.startswith('/admin/acme') or path.startswith('/admin/domains') %}
     {% set content_open = path.startswith('/admin/apps') or path.startswith('/admin/files') or path.startswith('/files') or pending_nav_open %}
     {% set infra_open = path.startswith('/admin/infrastructure') or path.startswith('/admin/dependencies') or path.startswith('/admin/logs') or path == '/admin/health' %}
 
@@ -99,6 +99,10 @@
     <a href="/admin/acme" class="nav-item{% if path.startswith('/admin/acme') %} active{% endif %}" data-nav-label="ACME">
       <svg class="icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
       ACME
+    </a>
+    <a href="/admin/domains" class="nav-item{% if path.startswith('/admin/domains') %} active{% endif %}" data-nav-label="{{ _('Domaines gérés') }}">
+      <svg class="icon" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+      {{ _('Domaines gérés') }}
     </a>
     {% endcall %}
 

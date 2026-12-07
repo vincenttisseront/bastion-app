@@ -40,7 +40,7 @@ normalize_mode() {
     on) echo "on" ;;
     detectiononly) echo "detection_only" ;;
     "") echo "" ;;
-    *) echo "$(echo "$1" | tr '[:upper:]' '[:lower:]')" ;;
+    *) printf '%s\n' "$1" | tr '[:upper:]' '[:lower:]' ;;
   esac
 }
 
