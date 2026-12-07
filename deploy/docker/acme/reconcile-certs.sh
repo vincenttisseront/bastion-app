@@ -250,7 +250,7 @@ acme_server_for() {
 cert_ca_mismatch() {
   issuer="$(openssl x509 -in "$1/fullchain.pem" -noout -issuer 2>/dev/null || true)"
   case "$issuer" in
-    *STAGING*|*Staging*|*"(STAGING)"*) cert_is_staging=1 ;;
+    *STAGING*|*Staging*) cert_is_staging=1 ;;
     *) cert_is_staging=0 ;;
   esac
   if [ "$(acme_server_for "$ACME_CA")" = "letsencrypt_test" ]; then
@@ -337,8 +337,9 @@ issue_or_placeholder() {
   # previous failed issue aborts with "Domain key exists, … add '--force'".
   ISSUE_ARGS="--issue --force --server $SERVER --dns $DNS_API -d $fqdn"
   out="$(mktemp)"
-  # shellcheck disable=SC2086
   set +e
+  # ISSUE_ARGS is a word list built above: splitting is intended.
+  # shellcheck disable=SC2086
   "$ACME_BIN" $ISSUE_ARGS >"$out" 2>&1
   rc=$?
   set -e
@@ -396,6 +397,8 @@ fi
 DEFAULT_SERVER="$(acme_server_for "$GLOBAL_ACME_CA")"
 # One ACME account per Let's Encrypt environment used by a domain.
 SERVERS="$DEFAULT_SERVER"
+# CA ids never contain whitespace; a while-read loop would lose SERVERS (subshell).
+# shellcheck disable=SC2013
 for extra in $(awk -F '\t' 'NF && $4 != "-" && $4 != "" { print $4 }' "$KEEP" | sort -u); do
   srv="$(acme_server_for "$extra")"
   case " $SERVERS " in
