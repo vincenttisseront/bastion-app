@@ -23,46 +23,15 @@ from app.auth.oidc_bff import (
 from app.auth.oidc_bff_client import LoginStepResult, OidcTokenResult
 from app.models import AuditLog, OidcSession
 from app.security.banning.engine import RULE_FAILED_LOGIN, find_active_ban
-from app.sso_settings import Settings, get_settings
-from app.testing_framework.throttle import reset_throttles
-
-OIDC_SECRET = "oidc-session-hmac-key-32bytes-min!!"
-COOKIE = "bastion_session"
+# Shared OIDC test settings and throttle reset (autouse) — re-exported fixtures.
+from tests.test_oidc_bff import (  # noqa: F401
+    COOKIE,
+    OIDC_SECRET,
+    _reset_oidc_rate_limits,
+    oidc_settings,
+)
 
 PUBLIC_IP = "203.0.113.50"
-
-
-@pytest.fixture(autouse=True)
-def _reset_rate_limits():
-    reset_throttles()
-    yield
-    reset_throttles()
-
-
-@pytest.fixture()
-def oidc_settings(monkeypatch):
-    settings = Settings(
-        environment="test",
-        vault_portal_internal_token="test-secret",
-        breakglass_jwt_secret="test-bg-jwt-secret-different",
-        breakglass_jwt_secret_fallback_enabled=True,
-        session_hop_secret="test-session-hop-secret-for-pytest",
-        portal_secret_encryption_key="test-encryption-key-for-pytest-only",
-        database_url="sqlite://",
-        oidc_session_jwt_secret=OIDC_SECRET,
-        oidc_session_cookie_name=COOKIE,
-        oidc_session_max_age=3600,
-        sso_portal_default_realm_slug="default",
-        oidc_native_session_enabled_realms="default",
-    )
-    get_settings.cache_clear()
-    monkeypatch.setattr("app.auth.oidc_bff.get_settings", lambda: settings)
-    from app.main import app
-
-    app.dependency_overrides[get_settings] = lambda: settings
-    yield settings
-    app.dependency_overrides.pop(get_settings, None)
-    get_settings.cache_clear()
 
 
 def _step(*, username: str, email: str | None = None) -> LoginStepResult:
