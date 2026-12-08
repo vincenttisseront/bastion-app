@@ -3,12 +3,11 @@
 #
 # Base image: OWASP ModSecurity CRS (nginx connector + libmodsecurity + CRS).
 # Tag pinned (never floating latest / nginx-alpine):
-#   owasp/modsecurity-crs:4.28.0-nginx-alpine-202607160307
-# Published: 2026-07-16 (Docker Hub / CRS docker release).
-# Nginx in this image: 1.30.4 (upstream CRS README) — accepted gap vs former
-# bastion base nginx:1.27-alpine (no alpine tag pinned to nginx 1.27.x exists
-# on owasp/modsecurity-crs as of this pin).
-FROM owasp/modsecurity-crs:4.28.0-nginx-alpine-202607160307
+#   owasp/modsecurity-crs:4.31.0-nginx-alpine-202611300311
+# Published: 2026-11-30 (Docker Hub / CRS docker release).
+# Nginx in this image: 1.30.8 (checked with `nginx -v`) — >= 1.30.7, which fixes
+# the nginx HTTP/2 CVE reported by Wiz on the previous 4.28.0 pin (nginx 1.30.4).
+FROM owasp/modsecurity-crs:4.31.0-nginx-alpine-202611300311
 
 # Image defaults to USER nginx; apk and COPY need root during the build.
 USER root
