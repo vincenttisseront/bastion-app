@@ -135,7 +135,7 @@
         return '<li>' + escapeHtml(item) + '</li>';
       })
       .join('');
-    extraEl.innerHTML = '<ul class="bastion-modal-list">' + items + '</ul>';
+    extraEl.innerHTML = '<ul class="bastion-modal-list">' + items + '</ul>';  // nosemgrep: scanoria-js-inner-html -- every dynamic value is HTML-escaped
     extraEl.hidden = false;
   }
 
@@ -166,7 +166,7 @@
   }
 
   function renderPasswordFields(username, errorText, remember) {
-    extraEl.innerHTML =
+    extraEl.innerHTML =  // nosemgrep: scanoria-js-inner-html -- every dynamic value is HTML-escaped
       '<div class="bastion-modal-password-form">' +
       '<div class="form-group" style="margin-bottom:var(--sp-3);">' +
       '<label class="form-label" for="bastion-modal-username">' +
@@ -210,7 +210,7 @@
     var placeholder = options.placeholder || '';
     var defaultValue = options.defaultValue || '';
     promptRequired = options.required !== false;
-    extraEl.innerHTML =
+    extraEl.innerHTML =  // nosemgrep: scanoria-js-inner-html -- every dynamic value is HTML-escaped
       '<div class="bastion-modal-prompt-form">' +
       '<div class="form-group">' +
       '<label class="form-label" for="bastion-modal-prompt">' +
@@ -253,7 +253,7 @@
         );
       })
       .join('');
-    extraEl.innerHTML =
+    extraEl.innerHTML =  // nosemgrep: scanoria-js-inner-html -- every dynamic value is HTML-escaped
       '<div class="bastion-modal-select-form">' +
       '<div class="form-group">' +
       '<label class="form-label" for="bastion-modal-select">' +
@@ -463,7 +463,7 @@
     titleEl.textContent =
       options.title ||
       (asAlert ? BastionI18n.t('Information') : BastionI18n.t('Confirmation'));
-    messageEl.innerHTML = formatMessage(options.message || '');
+    messageEl.innerHTML = formatMessage(options.message || '');  // nosemgrep: scanoria-js-inner-html -- every dynamic value is HTML-escaped
     renderList(options.list);
     confirmBtn.textContent =
       options.confirmLabel || (asAlert ? 'OK' : BastionI18n.t('Confirmer'));
@@ -507,7 +507,7 @@
     mode = 'prompt';
     previousFocus = document.activeElement;
     titleEl.textContent = options.title || BastionI18n.t('Saisie');
-    messageEl.innerHTML = formatMessage(options.message || '');
+    messageEl.innerHTML = formatMessage(options.message || '');  // nosemgrep: scanoria-js-inner-html -- every dynamic value is HTML-escaped
     renderPromptField(options);
     confirmBtn.textContent = options.confirmLabel || BastionI18n.t('Valider');
     confirmBtn.className = 'btn btn-secondary';
@@ -569,7 +569,7 @@
     passwordOnConfirm = typeof options.onConfirm === 'function' ? options.onConfirm : null;
     previousFocus = document.activeElement;
     titleEl.textContent = options.title || BastionI18n.t('Mot de passe requis');
-    messageEl.innerHTML = formatMessage(
+    messageEl.innerHTML = formatMessage(  // nosemgrep: scanoria-js-inner-html -- every dynamic value is HTML-escaped
       options.message ||
         BastionI18n.t('Saisissez votre mot de passe pour ouvrir cette application.')
     );
@@ -604,7 +604,7 @@
     selectOnConfirm = typeof options.onConfirm === 'function' ? options.onConfirm : null;
     previousFocus = document.activeElement;
     titleEl.textContent = options.title || BastionI18n.t('Choix');
-    messageEl.innerHTML = formatMessage(options.message || '');
+    messageEl.innerHTML = formatMessage(options.message || '');  // nosemgrep: scanoria-js-inner-html -- every dynamic value is HTML-escaped
     renderSelectField(options);
     confirmBtn.textContent = options.confirmLabel || BastionI18n.t('Valider');
     confirmBtn.className = 'btn btn-secondary';

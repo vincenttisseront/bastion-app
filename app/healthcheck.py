@@ -110,7 +110,7 @@ def probe(url: str, timeout: float) -> str | None:
     if scheme not in ("http", "https"):
         return f"unsupported URL scheme: {scheme or '(none)'}"
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as resp:
+        with urllib.request.urlopen(url, timeout=timeout) as resp:  # nosec B310 -- scheme checked above
             if resp.status == 200:
                 return None
             return f"HTTP {resp.status}"

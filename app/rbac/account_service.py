@@ -554,7 +554,8 @@ async def assign_account_to_rbac_group(
         actor=actor,
         ip_address=ip_address,
     )
-    assert target_account.keycloak_user_id
+    if not target_account.keycloak_user_id:
+        raise ValueError("target account has no Keycloak user id")
     token = await get_provision_token(target_realm, settings)
     try:
         await add_user_to_keycloak_group(
@@ -686,7 +687,8 @@ async def _assign_groups_and_provision_apps(
     """
     errors: list[str] = []
     keycloak_user_id = account.keycloak_user_id
-    assert keycloak_user_id  # caller guarantees
+    if not keycloak_user_id:  # caller guarantees it; fail loudly if not
+        raise ValueError("account has no Keycloak user id")
     _ = provision_token  # kept for call-site compatibility
 
     selected_group_names = await _assign_selected_rbac_groups(

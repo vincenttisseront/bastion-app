@@ -286,7 +286,8 @@ class AcmeNativeClient:
         self, url: str, payload: dict[str, Any] | None
     ) -> httpx.Response:
         self._ensure_directory()
-        assert self._nonce
+        if not self._nonce:
+            raise RuntimeError("ACME nonce missing after directory fetch")
         if self._kid:
             protected: dict[str, Any] = {
                 "alg": "ES256",

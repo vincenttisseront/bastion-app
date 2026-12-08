@@ -508,7 +508,8 @@ def _get_json_with_retry(
             if not _should_retry_registry_error(exc) or attempt + 1 >= attempts:
                 raise
             logger.debug("registry retry url=%s attempt=%s err=%s", url, attempt + 1, exc)
-    assert last_exc is not None
+    if last_exc is None:
+        raise RuntimeError("registry retry loop ended without an error")
     raise last_exc
 
 

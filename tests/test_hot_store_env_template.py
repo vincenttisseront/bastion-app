@@ -35,7 +35,7 @@ def render_env(**overrides) -> str:
     Ansible templates variables lazily, so ``hot_store_pg_password_resolved`` is
     itself a Jinja expression that must be resolved before the file template.
     """
-    env = Environment(keep_trailing_newline=True)
+    env = Environment(keep_trailing_newline=True, autoescape=False)  # nosec B701 -- renders a .env file, not HTML
     variables = yaml.safe_load(DEFAULTS.read_text(encoding="utf-8"))
     variables.update(REQUIRED)
     variables.update(overrides)

@@ -157,7 +157,7 @@ def apply_sqlite_pragmas(dbapi_connection) -> None:  # noqa: ANN001
     """busy_timeout + WAL + synchronous=NORMAL (safe with WAL) on a new connection."""
     cursor = dbapi_connection.cursor()
     try:
-        cursor.execute(f"PRAGMA busy_timeout={SQLITE_BUSY_TIMEOUT_MS}")
+        cursor.execute(f"PRAGMA busy_timeout={int(SQLITE_BUSY_TIMEOUT_MS)}")  # nosemgrep: scanoria-python-sql-format -- int constant, PRAGMA takes no bind params
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA synchronous=NORMAL")
     finally:

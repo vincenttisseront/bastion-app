@@ -15,6 +15,14 @@ services:
     user: "0:0"
     security_opt:
       - no-new-privileges:true
+    # Root one-shot: mkdir/chown/chmod (incl. setgid 2770) on 65532-owned data. Tested.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - FSETID
     command:
       - /bin/sh
       - -c
@@ -68,6 +76,15 @@ services:
     entrypoint: ["/bin/sh", "/bastion-entrypoint.sh"]
     security_opt:
       - no-new-privileges:true
+    # Official entrypoint: chown pgdata then gosu postgres. Tested (init + restart).
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
     command: ["postgres"]
     environment:
       POSTGRES_USER: ${HOT_STORE_PG_USER:-bastion_hot}
@@ -255,6 +272,15 @@ services:
     container_name: bastion-acme
     security_opt:
       - no-new-privileges:true
+    # Root: writes/chmods 65532-owned certs; busybox crond needs SETUID/SETGID to run jobs. Tested.
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
     env_file:
       - path: ${ACME_ENV_FILE:-.env.acme}
         required: false

@@ -9,7 +9,7 @@ import jwt
 
 from app.auth.breakglass import decode_breakglass_token
 
-SECRET = "unit-test-breakglass-secret-not-used-on-staging"
+SECRET = "unit-test-breakglass-secret-not-used-on-staging"  # nosec B105  # nosemgrep: scanoria-python-hardcoded-password -- local test key
 
 
 def _b64(data: bytes) -> str:

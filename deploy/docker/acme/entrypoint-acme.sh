@@ -11,8 +11,8 @@ mkdir -p "$CERTS" /acme.sh
 
 load_runtime_env() {
   if [ -f "${EXPORTS}/acme-runtime.env" ]; then
-    # shellcheck disable=SC1090
     set -a
+    # shellcheck source=/dev/null
     . "${EXPORTS}/acme-runtime.env"
     set +a
   fi

@@ -21,7 +21,7 @@ def _column_names(conn, table: str) -> set[str]:
 def _add_column_if_missing(conn, table: str, name: str, col_type: str) -> None:
     if name in _column_names(conn, table):
         return
-    op.execute(f"ALTER TABLE {table} ADD COLUMN {name} {col_type}")
+    op.execute(f"ALTER TABLE {table} ADD COLUMN {name} {col_type}")  # nosec B608  # nosemgrep: scanoria-python-sql-format -- identifiers are migration constants
 
 
 def upgrade() -> None:

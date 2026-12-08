@@ -39,7 +39,7 @@ def _sqlite_path_from_url(database_url: str) -> Path:
 
 
 def _existing_columns(conn: sqlite3.Connection, table: str) -> set[str]:
-    rows = conn.execute(f"PRAGMA table_info({table})").fetchall()
+    rows = conn.execute("SELECT * FROM pragma_table_info(?)", (table,)).fetchall()
     return {row[1] for row in rows}
 
 
@@ -50,8 +50,8 @@ def _backfill_actor_from_legacy(conn: sqlite3.Connection) -> int:
     updates = 0
     if "actor_username" in cols:
         cur = conn.execute(
-            f"""
-            UPDATE {TABLE}
+            """
+            UPDATE audit_logs
             SET actor = COALESCE(NULLIF(actor, ''), actor_username)
             WHERE (actor IS NULL OR actor = '') AND actor_username IS NOT NULL
             """
@@ -59,8 +59,8 @@ def _backfill_actor_from_legacy(conn: sqlite3.Connection) -> int:
         updates += cur.rowcount
     if "actor_email" in cols:
         cur = conn.execute(
-            f"""
-            UPDATE {TABLE}
+            """
+            UPDATE audit_logs
             SET actor = COALESCE(NULLIF(actor, ''), actor_email)
             WHERE (actor IS NULL OR actor = '') AND actor_email IS NOT NULL
             """
@@ -74,8 +74,8 @@ def _backfill_ip_from_legacy(conn: sqlite3.Connection) -> int:
     if "ip_address" not in cols or "client_ip" not in cols:
         return 0
     cur = conn.execute(
-        f"""
-        UPDATE {TABLE}
+        """
+        UPDATE audit_logs
         SET ip_address = client_ip
         WHERE (ip_address IS NULL OR ip_address = '') AND client_ip IS NOT NULL
         """
@@ -113,7 +113,8 @@ def main() -> int:
             if column in existing:
                 logger.info("column %s already present", column)
                 continue
-            sql = f"ALTER TABLE {TABLE} ADD COLUMN {column} {col_type}"
+            # column/col_type come from the REQUIRED_COLUMNS constant, never from input.
+            sql = f"ALTER TABLE {TABLE} ADD COLUMN {column} {col_type}"  # nosec B608  # nosemgrep: scanoria-python-sql-format
             logger.info("executing: %s", sql)
             conn.execute(sql)
             added.append(column)

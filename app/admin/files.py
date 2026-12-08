@@ -368,7 +368,8 @@ async def admin_files_deposit(
             )
         raise
 
-    assert fr is not None and version is not None
+    if fr is None or version is None:
+        raise RuntimeError("file deposit finished without a record")
     return _deposit_success_response(
         request,
         settings,

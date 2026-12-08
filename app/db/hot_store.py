@@ -441,7 +441,7 @@ def reset_hot_table_sequences(engine: Engine) -> None:
             if not seq:
                 continue
             max_id = conn.execute(
-                text(f'SELECT COALESCE(MAX("{pk.name}"), 0) FROM "{table}"')
+                text(f'SELECT COALESCE(MAX("{pk.name}"), 0) FROM "{table}"')  # nosec B608 -- names from SQLAlchemy metadata
             ).scalar()
             max_id = int(max_id or 0)
             if max_id > 0:
@@ -478,7 +478,7 @@ def collect_hot_store_stats(engine: Engine) -> dict[str, Any]:
 
     with engine.connect() as conn:
         counts = {
-            name: int(_scalar_or(conn, f'SELECT count(*) FROM "{name}"', default=-1))
+            name: int(_scalar_or(conn, f'SELECT count(*) FROM "{name}"', default=-1))  # nosec B608 -- HOT_TABLE_NAMES constant
             for name in HOT_TABLE_NAMES
         }
         audit_24h = _scalar_or(
