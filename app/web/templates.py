@@ -46,7 +46,7 @@ def _tojson(value: Any) -> Markup:
         .replace("&", "\\u0026")
         .replace("'", "\\u0027")
     )
-    return Markup(dumped)
+    return Markup(dumped)  # nosec B704 -- JSON with < > & ' escaped above
 
 
 def _make_gettext(locale: str):

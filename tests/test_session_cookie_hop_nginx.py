@@ -40,7 +40,7 @@ def _assert_hop_public(block: str, *, label: str) -> None:
 
 
 def _render_subdomain(*, slug: str = "demoapp", fqdn: str = "demo.example.test") -> str:
-    env = Environment(
+    env = Environment(  # nosec B701 -- renders nginx config, not HTML
         loader=FileSystemLoader([str(VHOSTS), str(NGINX_ROOT)]),
         undefined=StrictUndefined,
         autoescape=False,
@@ -70,7 +70,7 @@ def _render_subdomain(*, slug: str = "demoapp", fqdn: str = "demo.example.test")
 
 
 def _render_transfer() -> str:
-    env = Environment(
+    env = Environment(  # nosec B701 -- renders nginx config, not HTML
         loader=FileSystemLoader([str(VHOSTS), str(NGINX_ROOT)]),
         undefined=StrictUndefined,
         autoescape=False,

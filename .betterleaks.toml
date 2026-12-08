@@ -30,6 +30,8 @@ regexes = [
   '''(?i)keycloak_user_id\s*[:=]''',
   '''(?i)password\s*:\s*password\b''',
   '''(?i)robotic_username''',
+  # Header value, not a key: "X-Auth-Source": "rfc1918-bypass" (old app/auth.py, audit report).
+  '''rfc1918-bypass''',
 ]
 
 regexTarget = "line"

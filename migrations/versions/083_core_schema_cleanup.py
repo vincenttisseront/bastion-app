@@ -71,7 +71,7 @@ def upgrade() -> None:
         if not specs:
             continue
         for column, _type, backfill in specs:
-            op.execute(f"UPDATE {table} SET {column} = {backfill} WHERE {column} IS NULL")
+            op.execute(f"UPDATE {table} SET {column} = {backfill} WHERE {column} IS NULL")  # nosec B608  # nosemgrep: scanoria-python-sql-format -- _NOT_NULL_COLUMNS constants
         with op.batch_alter_table(table) as batch:
             for column, coltype, _backfill in specs:
                 batch.alter_column(column, existing_type=coltype, nullable=False)

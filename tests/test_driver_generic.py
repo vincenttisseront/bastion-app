@@ -312,8 +312,9 @@ def test_generic_basic_auth_header_not_in_repr(caplog):
 def test_generic_wsse_header_known_digest_vector():
     """PasswordDigest = base64(sha1(raw_nonce + created + password))."""
     expected = base64.b64encode(
-        hashlib.sha1(  # noqa: S324 — WSSE profile mandates SHA-1
-            _WSSE_NONCE + _WSSE_CREATED.encode() + _WSSE_PASS.encode()
+        hashlib.sha1(  # WSSE profile mandates SHA-1
+            _WSSE_NONCE + _WSSE_CREATED.encode() + _WSSE_PASS.encode(),
+            usedforsecurity=False,
         ).digest()
     ).decode()
     assert expected == _WSSE_DIGEST

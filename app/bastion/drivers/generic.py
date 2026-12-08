@@ -533,7 +533,7 @@ def generic_wsse_header(
     # WS-Security UsernameToken PasswordDigest = Base64(SHA-1(nonce+created+password)).
     # Protocol-mandated SHA-1 — not a password-storage hash; do not "upgrade" to SHA-2/Argon2.
     digest = base64.b64encode(
-        hashlib.sha1(digest_input).digest()  # noqa: S324  # NOSONAR python:S4790
+        hashlib.sha1(digest_input, usedforsecurity=False).digest()  # NOSONAR python:S4790
     ).decode("ascii")
     return (
         f'UsernameToken Username="{username}", PasswordDigest="{digest}", '

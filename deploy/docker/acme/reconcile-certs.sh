@@ -33,8 +33,8 @@ mkdir -p "$CERTS"
 # Admin UI writes exports/acme-runtime.env (CF_Token Fernet → plain for sidecar).
 RUNTIME_ENV="${ACME_RUNTIME_ENV:-$EXPORTS/acme-runtime.env}"
 if [ -f "$RUNTIME_ENV" ]; then
-  # shellcheck disable=SC1090
   set -a
+  # shellcheck source=/dev/null
   . "$RUNTIME_ENV"
   set +a
 fi
