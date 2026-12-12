@@ -8,6 +8,9 @@
   <nav class="portal-nav" aria-label="{{ _('Navigation portail') }}">
     <a href="/apps" class="portal-nav-link{% if request.url.path.startswith('/apps') %} is-active{% endif %}">{{ _('Mes applications') }}</a>
     <a href="/files" class="portal-nav-link{% if request.url.path.startswith('/files') %} is-active{% endif %}">{{ _('Mes fichiers') }}</a>
+    {% if support_enabled %}
+    <a href="/support" class="portal-nav-link{% if request.url.path.startswith('/support') %} is-active{% endif %}">{{ _('Support') }}</a>
+    {% endif %}
     <a href="/profile" class="portal-nav-link{% if request.url.path.startswith('/profile') %} is-active{% endif %}">{{ _('Mon profil') }}</a>
   </nav>
   <div class="portal-topbar-actions">

@@ -1,0 +1,178 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Paramètres du support') }}{% endblock %}
+{% block breadcrumb %}Admin / <a href="/admin/tickets">{{ _('Tickets') }}</a> / {{ _('Paramètres') }}{% endblock %}
+{% block body_class %}app-layout page-tickets{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/bastion-tickets.css?v=20261211-tickets2">
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ _('Paramètres du support') }}</h1>
+      <p class="page-sub">{{ _('Activation, destinataires, catégories et liaison Slack') }}</p>
+    </div>
+    <div class="page-actions">
+      <a href="/admin/tickets" class="btn btn-ghost btn-sm">{{ _('Retour aux tickets') }}</a>
+    </div>
+  </div>
+
+  <form method="post" action="/admin/tickets/settings" autocomplete="off">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+
+    <section class="form-section">
+      <div class="form-section-header">
+        <div class="form-section-title">{{ _('Général') }}</div>
+        <div class="form-section-sub">{{ _('Les utilisateurs voient l’entrée « Support » dans le portail une fois activé.') }}</div>
+      </div>
+      <div class="form-body">
+        <label class="form-check">
+          <input type="checkbox" name="enabled" value="1"{% if ticketing.enabled %} checked{% endif %}>
+          <span>{{ _('Activer la déclaration d’incidents') }}</span>
+        </label>
+        <div class="form-group">
+          <label class="form-label" for="tk-recipients">{{ _('Destinataires par défaut') }}</label>
+          <textarea id="tk-recipients" name="default_recipients" class="form-textarea" rows="3"
+                    placeholder="support@exemple.fr&#10;astreinte@exemple.fr">{{ ticketing.default_recipients }}</textarea>
+          <span class="form-help">{{ _('Une adresse par ligne (ou séparées par des virgules). Notifiés à chaque nouveau ticket et message du demandeur ; les destinataires d’une catégorie s’ajoutent à cette liste.') }}</span>
+        </div>
+        <label class="form-check">
+          <input type="checkbox" name="notify_requester" value="1"{% if ticketing.notify_requester %} checked{% endif %}>
+          <span>{{ _('Prévenir le demandeur par e-mail (accusé de réception, réponses, changements de statut)') }}</span>
+        </label>
+        {% if not smtp_ok %}
+        <div class="alert alert-warn">{{ _('SMTP non configuré : aucun e-mail ne partira.') }} <a href="/admin/configuration">{{ _('Configurer') }}</a></div>
+        {% endif %}
+      </div>
+    </section>
+
+    <section class="form-section" id="slack">
+      <div class="form-section-header">
+        <div class="form-section-title">Slack</div>
+        <div class="form-section-sub">{{ _('Fonctionne avec un espace Slack gratuit.') }}</div>
+      </div>
+      <div class="form-body">
+        <div class="form-group">
+          <label class="form-label" for="tk-slack-mode">{{ _('Mode') }}</label>
+          <select id="tk-slack-mode" name="slack_mode" class="form-select" data-slack-mode>
+            <option value="off"{% if ticketing.slack_mode == 'off' %} selected{% endif %}>{{ _('Désactivé') }}</option>
+            <option value="webhook"{% if ticketing.slack_mode == 'webhook' %} selected{% endif %}>{{ _('Webhook entrant — notifications seules') }}</option>
+            <option value="bot"{% if ticketing.slack_mode == 'bot' %} selected{% endif %}>{{ _('App Slack (bot) — un fil par ticket, réponses depuis Slack') }}</option>
+          </select>
+        </div>
+
+        <div class="tk-slack-fields tk-stack" data-slack-for="webhook">
+          <ol class="tk-steps">
+            <li>{{ _('api.slack.com/apps › Create New App › From scratch, dans votre espace.') }}</li>
+            <li>{{ _('Incoming Webhooks › activer › Add New Webhook to Workspace › choisir le canal.') }}</li>
+            <li>{{ _('Coller l’URL https://hooks.slack.com/services/… ci-dessous.') }}</li>
+          </ol>
+          <div class="form-group">
+            <label class="form-label" for="tk-webhook">{{ _('URL du webhook') }}</label>
+            <input id="tk-webhook" name="slack_webhook_url" type="password" class="form-input"
+                   placeholder="{{ _('••••••• (enregistrée)') if ticketing.has_webhook_url else 'https://hooks.slack.com/services/…' }}">
+          </div>
+        </div>
+
+        <div class="tk-slack-fields tk-stack" data-slack-for="bot">
+          <ol class="tk-steps">
+            <li>{{ _('api.slack.com/apps › Create New App › From scratch.') }}</li>
+            <li>{{ _('OAuth & Permissions › Bot Token Scopes : chat:write, users:read, channels:history (canal public) et/ou groups:history (canal privé). Installer l’app et copier le « Bot User OAuth Token » (xoxb-…).') }}</li>
+            <li>{{ _('Basic Information › copier le « Signing Secret ».') }}</li>
+            <li>{{ _('Event Subscriptions › activer, Request URL :') }}
+              <span class="tk-code">https://{{ portal_domain or 'portail' }}{{ events_path }}</span>
+              {{ _('› Subscribe to bot events : message.channels (et message.groups pour un canal privé).') }}</li>
+            <li>{{ _('Dans Slack : /invite @votre-app dans le canal, puis copier l’ID du canal (détails du canal, en bas : C0…).') }}</li>
+          </ol>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label" for="tk-bot-token">{{ _('Token bot') }}</label>
+              <input id="tk-bot-token" name="slack_bot_token" type="password" class="form-input"
+                     placeholder="{{ _('••••••• (enregistré)') if ticketing.has_bot_token else 'xoxb-…' }}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="tk-signing">{{ _('Signing secret') }}</label>
+              <input id="tk-signing" name="slack_signing_secret" type="password" class="form-input"
+                     placeholder="{{ _('••••••• (enregistré)') if ticketing.has_signing_secret else _('requis pour recevoir les réponses') }}">
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tk-channel">{{ _('ID du canal par défaut') }}</label>
+            <input id="tk-channel" name="slack_channel_id" class="form-input mono" value="{{ ticketing.slack_channel_id }}" placeholder="C0123ABCDEF">
+            <span class="form-help">{{ _('Une catégorie peut viser un autre canal.') }}</span>
+          </div>
+          <p class="form-help" style="margin:0;">{{ _('Dans le fil Slack d’un ticket, chaque réponse est transmise au demandeur. Commandes :') }}
+            <span class="tk-code">!encours</span> <span class="tk-code">!attente</span> <span class="tk-code">!resolu</span> <span class="tk-code">!ferme</span></p>
+        </div>
+
+        {% if ticketing.has_webhook_url or ticketing.has_bot_token or ticketing.has_signing_secret %}
+        <label class="form-check">
+          <input type="checkbox" name="clear_slack_secrets" value="1">
+          <span>{{ _('Effacer les secrets Slack enregistrés') }}</span>
+        </label>
+        {% endif %}
+        <span class="form-help">{{ _('Les champs secrets laissés vides conservent la valeur enregistrée (chiffrée).') }}</span>
+      </div>
+    </section>
+
+    <div class="form-footer" style="margin-top:var(--sp-4);display:flex;gap:var(--sp-2);">
+      <button type="submit" class="btn btn-primary">{{ _('Enregistrer') }}</button>
+    </div>
+  </form>
+
+  {% if ticketing.slack_mode != 'off' %}
+  <section class="card" style="margin-top:var(--sp-4);">
+    <div class="card-body" style="display:flex;gap:var(--sp-3);align-items:center;flex-wrap:wrap;">
+      <form method="post" action="/admin/tickets/settings/slack-test" style="margin:0;">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <button type="submit" class="btn btn-secondary btn-sm">{{ _('Tester la liaison Slack') }}</button>
+      </form>
+      {% if ticketing.slack_last_test_at %}
+      <span class="badge badge-{{ 'ok' if ticketing.slack_last_test_ok else 'danger' }}">
+        {{ _('Dernier test') }} {{ ticketing.slack_last_test_at.strftime('%d/%m %H:%M') }} · {{ _('OK') if ticketing.slack_last_test_ok else _('échec') }}
+      </span>
+      {% if ticketing.slack_last_test_error %}<span class="text-3" style="font-size:var(--fs-xs);">{{ ticketing.slack_last_test_error }}</span>{% endif %}
+      {% endif %}
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="form-section" id="categories" style="margin-top:var(--sp-6);">
+    <div class="form-section-header">
+      <div class="form-section-title">{{ _('Catégories') }}</div>
+      <div class="form-section-sub">{{ _('Proposées aux utilisateurs. Chaque catégorie peut avoir ses propres destinataires et son canal Slack.') }}</div>
+    </div>
+    <div class="form-body">
+      {% for c in categories %}
+      <details class="card">
+        <summary class="card-header" style="cursor:pointer;">
+          <span class="card-title">{{ c.name }}</span>
+          <span class="tk-badges">
+            {% if not c.enabled %}<span class="badge badge-muted">{{ _('désactivée') }}</span>{% endif %}
+            <span class="badge badge-{{ priority_tones[c.default_priority] }}">{{ _(priority_labels[c.default_priority]) }}</span>
+            {% if c.recipients %}<span class="badge badge-info">{{ c.recipients.split() | length }} {{ _('destinataire(s)') }}</span>{% endif %}
+            {% if c.slack_channel_id %}<span class="badge badge-robotic">{{ c.slack_channel_id }}</span>{% endif %}
+          </span>
+        </summary>
+        {% with cat=c %}{% include 'admin/tickets/_category_form.html' %}{% endwith %}
+        <form method="post" action="/admin/tickets/categories/{{ c.id }}/delete" style="padding:0 var(--sp-6) var(--sp-4);">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <button type="submit" class="btn btn-danger btn-sm"
+                  data-confirm="{{ _('Supprimer cette catégorie ? Les tickets existants sont conservés, sans catégorie.') }}">{{ _('Supprimer') }}</button>
+        </form>
+      </details>
+      {% endfor %}
+      <details class="card"{% if not categories %} open{% endif %}>
+        <summary class="card-header" style="cursor:pointer;"><span class="card-title">{{ _('+ Nouvelle catégorie') }}</span></summary>
+        {% with cat=None %}{% include 'admin/tickets/_category_form.html' %}{% endwith %}
+      </details>
+    </div>
+  </section>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/bastion-tickets-settings.js?v=20261211-tickets"></script>
+{% endblock %}

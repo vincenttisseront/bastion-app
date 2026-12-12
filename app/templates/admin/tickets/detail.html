@@ -1,0 +1,96 @@
+{% extends "base.html" %}
+{% block title %}{{ ticket.reference }} — {{ _('Tickets') }}{% endblock %}
+{% block breadcrumb %}Admin / <a href="/admin/tickets">{{ _('Tickets') }}</a> / {{ ticket.reference }}{% endblock %}
+{% block body_class %}app-layout page-tickets{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/bastion-tickets.css?v=20261211-tickets2">
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page-header">
+    <div>
+      <p class="mono text-3" style="margin:0;font-size:var(--fs-xs);">{{ ticket.reference }}</p>
+      <h1 class="page-title">{{ ticket.subject }}</h1>
+      <p class="page-sub">
+        {{ ticket.requester_name or ticket.requester_email }} · {{ _('ouvert le') }} {{ ticket.created_at.strftime('%d/%m/%Y %H:%M') }}
+      </p>
+    </div>
+    <div class="page-actions">
+      <span class="badge badge-{{ status_tones[ticket.status] }}" data-ticket-status-label>{{ _(status_labels[ticket.status]) }}</span>
+    </div>
+  </div>
+
+  <div class="tk-layout">
+    {% include 'partials/_ticket_chat.html' %}
+
+    <aside class="tk-stack">
+      <section class="card">
+        <div class="card-header"><h2 class="card-title">{{ _('Traitement') }}</h2></div>
+        <form method="post" action="/admin/tickets/{{ ticket.id }}/update" class="form-body">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <div class="form-group">
+            <label class="form-label" for="tk-status">{{ _('Statut') }}</label>
+            <select id="tk-status" name="status" class="form-select">
+              {% for s in statuses %}
+              <option value="{{ s }}"{% if ticket.status == s %} selected{% endif %}>{{ _(status_labels[s]) }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tk-prio">{{ _('Priorité') }}</label>
+            <select id="tk-prio" name="priority" class="form-select">
+              {% for key, label in priority_labels.items() %}
+              <option value="{{ key }}"{% if ticket.priority == key %} selected{% endif %}>{{ _(label) }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="tk-assignee">{{ _('Assigné à') }}</label>
+            <input id="tk-assignee" name="assignee" class="form-input" value="{{ ticket.assignee or '' }}"
+                   placeholder="{{ _('e-mail ou nom') }}" maxlength="200">
+            <span class="form-help">{{ _('Une adresse e-mail reçoit aussi les notifications du ticket.') }}</span>
+          </div>
+          <button type="submit" class="btn btn-primary btn-sm">{{ _('Enregistrer') }}</button>
+        </form>
+      </section>
+
+      <section class="card">
+        <div class="card-header"><h2 class="card-title">{{ _('Demandeur') }}</h2></div>
+        <div class="card-body">
+          <dl class="tk-meta">
+            <dt>{{ _('Nom') }}</dt><dd>{{ ticket.requester_name or '—' }}</dd>
+            <dt>{{ _('E-mail') }}</dt><dd class="mono">{{ ticket.requester_email }}</dd>
+            {% if ticket.requester_username %}<dt>{{ _('Identifiant') }}</dt><dd class="mono">{{ ticket.requester_username }}</dd>{% endif %}
+            {% if ticket.category %}<dt>{{ _('Catégorie') }}</dt><dd>{{ ticket.category.name }}</dd>{% endif %}
+            {% if ticket.app %}<dt>{{ _('Application') }}</dt><dd><a href="/admin/apps/{{ ticket.app.slug }}/edit">{{ ticket.app.name }}</a></dd>{% endif %}
+            {% if ticket.slack_thread_ts %}<dt>Slack</dt><dd>{{ _('Fil ouvert dans') }} <span class="tk-code">{{ ticket.slack_channel_id }}</span></dd>{% endif %}
+          </dl>
+        </div>
+      </section>
+
+      {% if other_tickets %}
+      <section class="card">
+        <div class="card-header"><h2 class="card-title">{{ _('Autres tickets du demandeur') }}</h2></div>
+        <ul class="tk-list">
+          {% for tk in other_tickets %}
+          <li class="tk-list-item">
+            <a class="tk-list-link" href="/admin/tickets/{{ tk.id }}">
+              <span class="tk-ref">{{ tk.reference }}</span>
+              <span class="tk-subject">{{ tk.subject }}</span>
+              <span class="badge badge-{{ status_tones[tk.status] }}">{{ _(status_labels[tk.status]) }}</span>
+            </a>
+          </li>
+          {% endfor %}
+        </ul>
+      </section>
+      {% endif %}
+    </aside>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/bastion-tickets-chat.js?v=20261211-tickets"></script>
+{% endblock %}

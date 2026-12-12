@@ -1,0 +1,47 @@
+{# Category create / edit form — expects cat (TicketCategory or None), priority_labels, csrf_token. #}
+{% set fid = 'cat-' ~ (cat.id if cat else 'new') %}
+<form method="post" action="/admin/tickets/categories" class="form-body">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  {% if cat %}<input type="hidden" name="category_id" value="{{ cat.id }}">{% endif %}
+  <div class="form-row">
+    <div class="form-group">
+      <label class="form-label" for="{{ fid }}-name">{{ _('Nom') }}<span class="req">*</span></label>
+      <input id="{{ fid }}-name" name="name" class="form-input" maxlength="120" required value="{{ cat.name if cat else '' }}"
+             placeholder="{{ _('Ex. : Messagerie, VPN, Accès application…') }}">
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="{{ fid }}-prio">{{ _('Priorité par défaut') }}</label>
+      <select id="{{ fid }}-prio" name="default_priority" class="form-select">
+        {% for key, label in priority_labels.items() %}
+        <option value="{{ key }}"{% if (cat.default_priority if cat else 'normal') == key %} selected{% endif %}>{{ _(label) }}</option>
+        {% endfor %}
+      </select>
+    </div>
+  </div>
+  <div class="form-group">
+    <label class="form-label" for="{{ fid }}-desc">{{ _('Description (aide affichée à l’utilisateur)') }}</label>
+    <input id="{{ fid }}-desc" name="description" class="form-input" maxlength="1000" value="{{ cat.description or '' if cat else '' }}">
+  </div>
+  <div class="form-row">
+    <div class="form-group">
+      <label class="form-label" for="{{ fid }}-rcpt">{{ _('Destinataires supplémentaires') }}</label>
+      <textarea id="{{ fid }}-rcpt" name="recipients" class="form-textarea" rows="2">{{ cat.recipients or '' if cat else '' }}</textarea>
+    </div>
+    <div class="form-group">
+      <label class="form-label" for="{{ fid }}-chan">{{ _('Canal Slack (mode bot)') }}</label>
+      <input id="{{ fid }}-chan" name="slack_channel_id" class="form-input mono" value="{{ cat.slack_channel_id or '' if cat else '' }}"
+             placeholder="{{ _('canal par défaut') }}">
+    </div>
+  </div>
+  <div class="form-row">
+    <label class="form-check">
+      <input type="checkbox" name="enabled" value="1"{% if not cat or cat.enabled %} checked{% endif %}>
+      <span>{{ _('Proposée aux utilisateurs') }}</span>
+    </label>
+    <div class="form-group">
+      <label class="form-label" for="{{ fid }}-order">{{ _('Ordre') }}</label>
+      <input id="{{ fid }}-order" name="sort_order" type="number" class="form-input" value="{{ cat.sort_order if cat else 0 }}" style="max-width:6rem;">
+    </div>
+  </div>
+  <div><button type="submit" class="btn btn-primary btn-sm">{{ _('Enregistrer la catégorie') }}</button></div>
+</form>

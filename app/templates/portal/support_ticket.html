@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% set page_owns_main = true %}{% set skip_target = "portal-content" %}
+{% block title %}{{ ticket.reference }} — {{ _('Support') }}{% endblock %}
+{% block body_class %}page-portal{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/bastion-portal.css?v=20261124-lot5">
+<link rel="stylesheet" href="/static/css/bastion-tickets.css?v=20261211-tickets2">
+{% endblock %}
+
+{% block content %}
+<div class="portal-shell">
+{% include "portal/_topbar.html" %}
+
+{% if messages %}
+<div class="flash-container portal-flash">{% include 'partials/_flash.html' %}</div>
+{% endif %}
+
+<main class="portal-main portal-main--profile" id="portal-content">
+  <section class="portal-hero portal-hero--compact">
+    <div class="portal-hero-copy">
+      <p class="portal-eyebrow"><a href="/support">{{ _('Support') }}</a> · {{ ticket.reference }}</p>
+      <h1 class="page-title">{{ ticket.subject }}</h1>
+    </div>
+  </section>
+
+  <div class="tk-layout">
+    {% include 'partials/_ticket_chat.html' %}
+
+    <aside class="tk-stack">
+      <section class="card">
+        <div class="card-header"><h2 class="card-title">{{ _('Détails') }}</h2></div>
+        <div class="card-body">
+          <dl class="tk-meta">
+            <dt>{{ _('Statut') }}</dt>
+            <dd><span class="badge badge-{{ status_tones[ticket.status] }}" data-ticket-status-label>{{ _(status_labels[ticket.status]) }}</span></dd>
+            <dt>{{ _('Impact') }}</dt>
+            <dd>{{ _(priority_labels[ticket.priority]) }}</dd>
+            {% if ticket.category %}<dt>{{ _('Catégorie') }}</dt><dd>{{ ticket.category.name }}</dd>{% endif %}
+            {% if ticket.app %}<dt>{{ _('Application') }}</dt><dd>{{ ticket.app.name }}</dd>{% endif %}
+            <dt>{{ _('Ouvert le') }}</dt>
+            <dd>{{ ticket.created_at.strftime('%d/%m/%Y %H:%M') }}</dd>
+          </dl>
+        </div>
+      </section>
+      {% if ticket.status != 'closed' %}
+      <section class="card">
+        <div class="card-body tk-actions">
+          {% if ticket.status in ('open', 'in_progress', 'waiting_user') %}
+          <form method="post" action="/support/{{ ticket.id }}/status">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" name="action" value="resolve" class="btn btn-secondary btn-sm">{{ _('Mon problème est résolu') }}</button>
+          </form>
+          {% endif %}
+          {% if ticket.status == 'resolved' %}
+          <form method="post" action="/support/{{ ticket.id }}/status">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" name="action" value="reopen" class="btn btn-secondary btn-sm">{{ _('Le problème persiste') }}</button>
+          </form>
+          {% endif %}
+          <form method="post" action="/support/{{ ticket.id }}/status">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <button type="submit" name="action" value="close" class="btn btn-ghost btn-sm">{{ _('Fermer le ticket') }}</button>
+          </form>
+        </div>
+      </section>
+      {% endif %}
+    </aside>
+  </div>
+</main>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/bastion-tickets-chat.js?v=20261211-tickets"></script>
+{% endblock %}

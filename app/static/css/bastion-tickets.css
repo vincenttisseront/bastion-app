@@ -1,0 +1,46 @@
+/* Incident desk — portal /support + admin /admin/tickets (shared chat). */
+.tk-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,360px);gap:var(--sp-4);align-items:start}
+@media (max-width: 960px){.tk-layout{grid-template-columns:1fr}}
+.tk-list{list-style:none;margin:0;padding:0}
+.tk-list-item{border-bottom:1px solid var(--border-muted)}
+.tk-list-item:last-child{border-bottom:0}
+.tk-list-link{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:var(--sp-3);align-items:center;padding:var(--sp-3) var(--sp-4);color:inherit;text-decoration:none}
+.tk-list-link:hover{background:var(--hover-bg)}
+.tk-ref{font-family:var(--mono);font-size:var(--fs-xs);color:var(--text-3);white-space:nowrap}
+.tk-subject{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-sub{font-size:var(--fs-xs);color:var(--text-3);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tk-badges{display:inline-flex;gap:var(--sp-2);flex-wrap:wrap;justify-content:flex-end}
+.tk-empty{padding:var(--sp-6);text-align:center;color:var(--text-3)}
+.tk-meta{display:grid;grid-template-columns:auto 1fr;gap:var(--sp-2) var(--sp-4);font-size:var(--fs-sm);margin:0}
+.tk-meta dt{color:var(--text-3)}
+.tk-meta dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.tk-actions{display:flex;flex-wrap:wrap;gap:var(--sp-2)}
+.tk-actions form{margin:0}
+
+/* Chat */
+.tk-chat{display:flex;flex-direction:column;min-height:420px}
+.tk-chat-log{flex:1;display:flex;flex-direction:column;gap:var(--sp-3);padding:var(--sp-4);overflow-y:auto;max-height:60vh;scroll-behavior:smooth}
+.tk-msg{max-width:78%;display:flex;flex-direction:column;gap:4px;align-self:flex-start}
+.tk-msg--self{align-self:flex-end;align-items:flex-end}
+.tk-msg-bubble{padding:var(--sp-2) var(--sp-3);border-radius:var(--r-lg);background:var(--bg-tertiary);border:1px solid var(--border);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.45;font-size:var(--fs-sm)}
+.tk-msg--self .tk-msg-bubble{background:var(--accent-muted);border-color:color-mix(in srgb,var(--accent) 35%,transparent)}
+.tk-msg--slack .tk-msg-bubble{border-left:3px solid var(--purple)}
+.tk-msg-head{font-size:var(--fs-xs);color:var(--text-3);display:flex;gap:var(--sp-2);align-items:baseline}
+.tk-msg-head strong{color:var(--text-2);font-weight:600}
+.tk-msg--system{align-self:center;max-width:100%}
+.tk-msg--system .tk-msg-bubble{background:transparent;border:0;color:var(--text-3);font-size:var(--fs-xs);padding:0;text-align:center}
+.tk-chat-form{display:flex;gap:var(--sp-2);padding:var(--sp-3);border-top:1px solid var(--border-muted);align-items:flex-end}
+.tk-chat-form .form-textarea{min-height:2.75rem;max-height:10rem;resize:none}
+.tk-chat-closed{padding:var(--sp-3) var(--sp-4);border-top:1px solid var(--border-muted);color:var(--text-3);font-size:var(--fs-sm);text-align:center}
+.tk-chat-status{font-size:var(--fs-xs);color:var(--text-3);padding:0 var(--sp-4) var(--sp-2);min-height:1.2em}
+.tk-chat-status.is-error{color:var(--err)}
+.tk-new .form-body{gap:var(--sp-4)}
+.tk-stack{display:flex;flex-direction:column;gap:var(--sp-4)}
+.tk-cat-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:var(--sp-3)}
+.tk-code{font-family:var(--mono);font-size:var(--fs-xs);background:var(--bg-tertiary);border:1px solid var(--border);border-radius:var(--r-sm);padding:2px 6px;overflow-wrap:anywhere}
+.tk-steps{margin:0;padding-left:1.25rem;font-size:var(--fs-sm);color:var(--text-2);display:flex;flex-direction:column;gap:var(--sp-1)}
+.tk-slack-fields[hidden]{display:none!important}
+.page-tickets .data-table td,.page-tickets .data-table th{vertical-align:middle}
+.page-tickets .tk-col-ref,.page-tickets .tk-col-date{white-space:nowrap}
+.page-tickets .tk-col-subject{min-width:16rem;width:38%}
+.page-tickets .tk-col-subject a{font-weight:600}

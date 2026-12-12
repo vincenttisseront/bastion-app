@@ -1,0 +1,39 @@
+{# Ticket chat — expects ticket, chat_messages (serialized), chat_endpoint, chat_self_kind, csrf_token. #}
+<section class="card tk-chat" data-ticket-chat
+         data-endpoint="{{ chat_endpoint }}"
+         data-self-kind="{{ chat_self_kind }}"
+         data-last-id="{{ (chat_messages | last).id if chat_messages else 0 }}"
+         aria-label="{{ _('Conversation') }}">
+  <div class="card-header">
+    <h2 class="card-title">{{ _('Conversation') }}</h2>
+    <span class="text-3" style="font-size:var(--fs-xs);">{{ _('Mise à jour automatique') }}</span>
+  </div>
+  <div class="tk-chat-log" data-chat-log role="log" aria-live="polite">
+    {% for m in chat_messages %}
+    <div class="tk-msg tk-msg--{{ m.kind }}{% if m.kind == chat_self_kind %} tk-msg--self{% endif %}" data-msg-id="{{ m.id }}">
+      {% if m.kind != 'system' %}
+      <div class="tk-msg-head">
+        <strong>{{ m.author }}</strong>{% if m.kind == 'slack' %}<span>via Slack</span>{% endif %}
+        <time datetime="{{ m.created_at }}">{{ m.time }}</time>
+      </div>
+      <div class="tk-msg-bubble">{{ m.body }}</div>
+      {% else %}
+      <div class="tk-msg-bubble">{{ m.body }} · {{ m.time }}</div>
+      {% endif %}
+    </div>
+    {% endfor %}
+    <span id="chat-end"></span>
+  </div>
+  <div class="tk-chat-status" data-chat-status aria-live="polite"></div>
+  {% if ticket.status != 'closed' %}
+  <form method="post" action="{{ chat_endpoint }}" class="tk-chat-form" data-chat-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+    <label class="visually-hidden" for="tk-chat-body">{{ _('Votre message') }}</label>
+    <textarea id="tk-chat-body" name="body" class="form-textarea" rows="2" maxlength="5000" required
+              placeholder="{{ _('Écrire un message… (Entrée pour envoyer, Maj+Entrée pour un saut de ligne)') }}"></textarea>
+    <button type="submit" class="btn btn-primary">{{ _('Envoyer') }}</button>
+  </form>
+  {% else %}
+  <div class="tk-chat-closed">{{ _('Ticket fermé — la conversation est archivée.') }}</div>
+  {% endif %}
+</section>
