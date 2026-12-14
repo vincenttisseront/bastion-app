@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% set page_owns_main = true %}{% set skip_target = "portal-content" %}
+{% block title %}{{ _('Support') }}{% endblock %}
+{% block body_class %}page-portal{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/bastion-portal.css?v=20261124-lot5">
+<link rel="stylesheet" href="/static/css/bastion-tickets.css?v=20261211-tickets2">
+{% endblock %}
+
+{% block content %}
+<div class="portal-shell">
+{% include "portal/_topbar.html" %}
+
+{% if messages %}
+<div class="flash-container portal-flash">{% include 'partials/_flash.html' %}</div>
+{% endif %}
+
+<main class="portal-main portal-main--profile" id="portal-content">
+  <section class="portal-hero portal-hero--compact">
+    <div class="portal-hero-copy">
+      <p class="portal-eyebrow">{{ _('Espace utilisateur') }}</p>
+      <h1 class="page-title">{{ _('Support') }}</h1>
+      <p class="page-sub">{{ _('Déclarez un incident et échangez avec le support, sans avoir à appeler.') }}</p>
+    </div>
+  </section>
+
+  <div class="tk-layout">
+    <section class="card" aria-labelledby="tk-mine-title">
+      <div class="card-header">
+        <h2 class="card-title" id="tk-mine-title">{{ _('Mes tickets') }}</h2>
+        {% if open_count %}<span class="badge badge-info">{{ open_count }} {{ _('en cours') }}</span>{% endif %}
+      </div>
+      {% if tickets %}
+      <ul class="tk-list">
+        {% for tk in tickets %}
+        <li class="tk-list-item">
+          <a class="tk-list-link" href="/support/{{ tk.id }}">
+            <span class="tk-ref">{{ tk.reference }}</span>
+            <span style="min-width:0;">
+              <span class="tk-subject" style="display:block;">{{ tk.subject }}</span>
+              <span class="tk-sub" style="display:block;">
+                {% if tk.category %}{{ tk.category.name }} · {% endif %}{{ _('mis à jour le') }} {{ tk.last_message_at.strftime('%d/%m/%Y %H:%M') }}
+              </span>
+            </span>
+            <span class="tk-badges">
+              <span class="badge badge-{{ status_tones[tk.status] }}">{{ _(status_labels[tk.status]) }}</span>
+            </span>
+          </a>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="tk-empty">{{ _('Aucun ticket pour le moment.') }}</p>
+      {% endif %}
+    </section>
+
+    <section class="card tk-new" id="new-ticket" aria-labelledby="tk-new-title">
+      <div class="card-header">
+        <h2 class="card-title" id="tk-new-title">{{ _('Déclarer un incident') }}</h2>
+      </div>
+      <form method="post" action="/support" class="form-body">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+        <div class="form-group">
+          <label class="form-label" for="tk-subject">{{ _('Objet') }}<span class="req">*</span></label>
+          <input id="tk-subject" name="subject" class="form-input" maxlength="200" required
+                 placeholder="{{ _('Ex. : impossible d’ouvrir la messagerie') }}">
+        </div>
+        {% if categories %}
+        <div class="form-group">
+          <label class="form-label" for="tk-category">{{ _('Catégorie') }}</label>
+          <select id="tk-category" name="category_id" class="form-select">
+            <option value="">{{ _('— Choisir —') }}</option>
+            {% for c in categories %}
+            <option value="{{ c.id }}" title="{{ c.description or '' }}">{{ c.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        {% if app_choices %}
+        <div class="form-group">
+          <label class="form-label" for="tk-app">{{ _('Application concernée') }}</label>
+          <select id="tk-app" name="app_id" class="form-select">
+            <option value="">{{ _('— Aucune / autre —') }}</option>
+            {% for a in app_choices %}
+            <option value="{{ a.id }}">{{ a.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% endif %}
+        <div class="form-group">
+          <label class="form-label" for="tk-priority">{{ _('Impact') }}</label>
+          <select id="tk-priority" name="priority" class="form-select">
+            <option value="">{{ _('Selon la catégorie') }}</option>
+            <option value="low">{{ _('Faible — gêne mineure') }}</option>
+            <option value="normal">{{ _('Normal — je suis ralenti') }}</option>
+            <option value="high">{{ _('Élevé — je suis bloqué') }}</option>
+            <option value="critical">{{ _('Critique — plusieurs personnes bloquées') }}</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="tk-body">{{ _('Description') }}<span class="req">*</span></label>
+          <textarea id="tk-body" name="body" class="form-textarea" rows="6" maxlength="5000" required
+                    placeholder="{{ _('Que se passe-t-il ? Depuis quand ? Message d’erreur éventuel…') }}"></textarea>
+        </div>
+        <button type="submit" class="btn btn-primary">{{ _('Envoyer au support') }}</button>
+      </form>
+    </section>
+  </div>
+</main>
+</div>
+{% endblock %}

@@ -53,6 +53,7 @@ from app.subdomain.activesync_auth import router as activesync_router
 from app.subdomain.subdomain_auth import router as subdomain_router
 from app.vault.routes import router as vault_router
 from app.web.admin_branding import router as admin_branding_router
+from app.web.admin_tickets import router as admin_tickets_router
 from app.web.admin_assistant import router as admin_assistant_router
 from app.web.companion import router as companion_router
 from app.web.admin_configuration import router as admin_configuration_router
@@ -73,6 +74,8 @@ from app.web.pages import admin_router as pages_admin_router
 from app.web.pages import authenticated_router as pages_user_router
 from app.web.pages import router as pages_router
 from app.web.portal import router as portal_router
+from app.web.slack_events import router as slack_events_router
+from app.web.tickets_portal import router as tickets_portal_router
 from app.web.sessions_service import admin_router as sessions_admin_router
 from app.web.sessions_service import router as sessions_router
 from app.web.templates import render
@@ -578,6 +581,7 @@ app.include_router(pages_user_router)
 app.include_router(pages_admin_router)
 app.include_router(unknown_host_router)
 app.include_router(portal_router)
+app.include_router(tickets_portal_router)
 app.include_router(files_browser_router)
 app.include_router(global_search_router)
 app.include_router(health_router)
@@ -602,6 +606,8 @@ app.include_router(admin_logs_router)
 app.include_router(admin_notifications_router)
 app.include_router(admin_dependencies_router)
 app.include_router(admin_branding_router)
+app.include_router(admin_tickets_router)
+app.include_router(slack_events_router)
 app.include_router(admin_configuration_router)
 app.include_router(admin_assistant_router)
 app.include_router(companion_router)

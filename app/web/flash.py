@@ -277,6 +277,21 @@ def base_template_context(request: Request, settings: Any, app_version: str, **e
         ctx_out.setdefault("bastion_accounts_nav_count", counts["bastion_accounts"])
         ctx_out.setdefault("dashboard_pending_total", counts["total"])
 
+    # Incident desk: « Support » link (portal topbar) + admin queue badge.
+    ctx_out.setdefault("support_enabled", False)
+    ctx_out.setdefault("tickets_open_nav_count", 0)
+    if user is not None and db is not None:
+        try:
+            from app.ticketing.settings_service import ticketing_enabled
+
+            ctx_out["support_enabled"] = ticketing_enabled(db)
+            if ctx_out["support_enabled"] and is_admin and not ctx_out.get("hide_chrome"):
+                from app.ticketing.service import open_ticket_count
+
+                ctx_out["tickets_open_nav_count"] = open_ticket_count(db)
+        except Exception:  # noqa: BLE001 — chrome must render without the desk
+            pass
+
     # End-user AI companion: only for a logged-in, non break-glass session, and only
     # when the admin turned it on. Never raises (page renders as before on error).
     ctx_out["companion_on"] = False

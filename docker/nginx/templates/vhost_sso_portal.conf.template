@@ -349,6 +349,20 @@ server {
         include /etc/nginx/snippets/proxy_portal_trusted_internal.conf;
     }
 
+    # Ticketing <-> Slack Events API: called by Slack from the Internet (no SSO).
+    # FastAPI authenticates every request with the Slack HMAC signature.
+    location = /api/integrations/slack/events {
+        auth_request off;
+        include /etc/nginx/snippets/bastion_error_pages_json.conf;
+        limit_except POST { deny all; }
+        client_max_body_size 64k;
+        include /etc/nginx/includes/limit_req_portal_api.conf;
+        include /etc/nginx/snippets/proxy_portal_strip_identity.conf;
+        proxy_pass http://$bastion_app_upstream;
+        include /etc/nginx/snippets/proxy_portal_fastapi.conf;
+        include /etc/nginx/snippets/proxy_portal_trusted_internal.conf;
+    }
+
     location ^~ /auth/ {
         auth_request off;
         include /etc/nginx/includes/limit_req_portal_login.conf;

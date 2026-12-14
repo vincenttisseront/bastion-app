@@ -1,0 +1,104 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Tickets') }}{% endblock %}
+{% block breadcrumb %}Admin / {{ _('Tickets') }}{% endblock %}
+{% block body_class %}app-layout page-tickets{% endblock %}
+
+{% block head_extra %}
+<link rel="stylesheet" href="/static/css/bastion-tickets.css?v=20261211-tickets2">
+{% endblock %}
+
+{% block content %}
+<div class="page">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ _('Tickets') }}</h1>
+      <p class="page-sub">{{ _('Incidents déclarés par les utilisateurs depuis le portail') }}</p>
+    </div>
+    <div class="page-actions">
+      <a href="/admin/tickets/settings" class="btn btn-secondary btn-sm">{{ _('Paramètres') }}</a>
+    </div>
+  </div>
+
+  {% if not ticketing.enabled %}
+  <div class="alert alert-warn" style="margin-bottom:var(--sp-4);">
+    {{ _('Le support est désactivé : les utilisateurs ne voient pas l’entrée « Support ».') }}
+    <a href="/admin/tickets/settings">{{ _('Activer') }}</a>
+  </div>
+  {% endif %}
+
+  <div class="card">
+    <div class="card-header" style="flex-wrap:wrap;gap:var(--sp-3);">
+      <fieldset class="filter-group" aria-label="{{ _('Filtrer par statut') }}">
+        {% for key, label in [('active', _('À traiter')), ('open', _('Nouveaux')), ('in_progress', _('En cours')), ('waiting_user', _('Attente utilisateur')), ('resolved', _('Résolus')), ('closed', _('Fermés')), ('all', _('Tous'))] %}
+        <a class="filter-chip{% if status_filter == key %} active{% endif %}"
+           href="/admin/tickets?status={{ key }}{% if category_filter %}&category={{ category_filter }}{% endif %}">
+          {{ label }}{% if key in counts %} · {{ counts[key] }}{% endif %}
+        </a>
+        {% endfor %}
+      </fieldset>
+      <form method="get" action="/admin/tickets" style="display:flex;gap:var(--sp-2);margin-left:auto;">
+        <input type="hidden" name="status" value="{{ status_filter }}">
+        {% if categories %}
+        <label class="visually-hidden" for="tk-cat-filter">{{ _('Catégorie') }}</label>
+        <select id="tk-cat-filter" name="category" class="form-select" style="width:auto;">
+          <option value="">{{ _('Toutes catégories') }}</option>
+          {% for c in categories %}
+          <option value="{{ c.id }}"{% if category_filter == c.id %} selected{% endif %}>{{ c.name }}</option>
+          {% endfor %}
+        </select>
+        {% endif %}
+        <label class="visually-hidden" for="tk-q">{{ _('Rechercher') }}</label>
+        <input id="tk-q" type="search" name="q" value="{{ query }}" class="form-input" style="width:16rem;"
+               placeholder="{{ _('Objet, demandeur, INC-…') }}">
+        <button type="submit" class="btn btn-secondary btn-sm">{{ _('Filtrer') }}</button>
+      </form>
+    </div>
+    <div class="card-body card-flush">
+      {% if tickets %}
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th class="tk-col-ref">{{ _('Réf.') }}</th>
+              <th class="tk-col-subject">{{ _('Objet') }}</th>
+              <th>{{ _('Demandeur') }}</th>
+              <th>{{ _('Catégorie') }}</th>
+              <th>{{ _('Priorité') }}</th>
+              <th>{{ _('Statut') }}</th>
+              <th>{{ _('Assigné') }}</th>
+              <th>{{ _('Activité') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for tk in tickets %}
+            <tr>
+              <td class="mono tk-col-ref"><a href="/admin/tickets/{{ tk.id }}">{{ tk.reference }}</a></td>
+              <td class="tk-col-subject"><a href="/admin/tickets/{{ tk.id }}">{{ tk.subject }}</a></td>
+              <td title="{{ tk.requester_email }}">{{ tk.requester_name or tk.requester_email }}</td>
+              <td>{{ tk.category.name if tk.category else '—' }}</td>
+              <td><span class="badge badge-{{ priority_tones[tk.priority] }}">{{ _(priority_labels[tk.priority]) }}</span></td>
+              <td><span class="badge badge-{{ status_tones[tk.status] }}">{{ _(status_labels[tk.status]) }}</span></td>
+              <td>{{ tk.assignee or '—' }}</td>
+              <td class="mono tk-col-date" style="font-size:var(--fs-xs);">{{ tk.last_message_at.strftime('%d/%m %H:%M') }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if total > page_size %}
+      <div class="card-footer" style="display:flex;justify-content:space-between;align-items:center;padding:var(--sp-3) var(--sp-4);">
+        <span class="text-3" style="font-size:var(--fs-xs);">{{ total }} {{ _('tickets') }}</span>
+        <span style="display:flex;gap:var(--sp-2);">
+          {% set base_q = 'status=' ~ status_filter ~ ('&category=' ~ category_filter if category_filter else '') ~ ('&q=' ~ (query | urlencode) if query else '') %}
+          {% if page > 1 %}<a class="btn btn-ghost btn-sm" href="/admin/tickets?{{ base_q }}&page={{ page - 1 }}">{{ _('Précédent') }}</a>{% endif %}
+          {% if page * page_size < total %}<a class="btn btn-ghost btn-sm" href="/admin/tickets?{{ base_q }}&page={{ page + 1 }}">{{ _('Suivant') }}</a>{% endif %}
+        </span>
+      </div>
+      {% endif %}
+      {% else %}
+      <p class="tk-empty">{{ _('Aucun ticket dans cette vue.') }}</p>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% endblock %}

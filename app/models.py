@@ -1881,3 +1881,131 @@ class LlmInsight(Base):
     decided_by = Column(String, nullable=True)
     decided_at = Column(UTCDateTime, nullable=True)
     decision_note = Column(Text, nullable=True)
+
+
+# --- Ticketing (incident desk) -------------------------------------------------
+
+TICKET_STATUSES = ("open", "in_progress", "waiting_user", "resolved", "closed")
+TICKET_PRIORITIES = ("low", "normal", "high", "critical")
+
+
+class TicketingSettings(Base):
+    """Singleton (id=1): incident desk switches, default recipients, Slack link.
+
+    Slack secrets (webhook URL, bot token, signing secret) are Fernet-encrypted
+    like the other integration secrets.
+    """
+
+    __tablename__ = "ticketing_settings"
+
+    id = Column(Integer, primary_key=True, default=1)
+    enabled = Column(Boolean, nullable=False, default=False)
+    # Newline / comma separated e-mails notified for every new ticket.
+    default_recipients = Column(Text, nullable=True)
+    notify_requester = Column(Boolean, nullable=False, default=True)
+    # off | webhook (one-way notifications) | bot (threads + replies from Slack)
+    slack_mode = Column(String(16), nullable=False, default="off")
+    slack_webhook_url_encrypted = Column(Text, nullable=True)
+    slack_bot_token_encrypted = Column(Text, nullable=True)
+    slack_signing_secret_encrypted = Column(Text, nullable=True)
+    slack_channel_id = Column(String(64), nullable=True)
+    slack_last_test_at = Column(UTCDateTime, nullable=True)
+    slack_last_test_ok = Column(Boolean, nullable=True)
+    slack_last_test_error = Column(Text, nullable=True)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    updated_by = Column(String, nullable=True)
+
+
+class TicketCategory(Base):
+    """Admin-defined incident category with its own recipients / Slack channel."""
+
+    __tablename__ = "ticket_categories"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(120), nullable=False, unique=True)
+    description = Column(Text, nullable=True)
+    # Extra recipients for this category (added to the default ones).
+    recipients = Column(Text, nullable=True)
+    # Overrides TicketingSettings.slack_channel_id in bot mode.
+    slack_channel_id = Column(String(64), nullable=True)
+    default_priority = Column(String(16), nullable=False, default="normal")
+    enabled = Column(Boolean, nullable=False, default=True)
+    sort_order = Column(Integer, nullable=False, default=0)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+
+class Ticket(Base):
+    """Incident declared by a portal user."""
+
+    __tablename__ = "tickets"
+    __table_args__ = (
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'waiting_user', 'resolved', 'closed')",
+            name="ck_tickets_status",
+        ),
+        CheckConstraint(
+            "priority IN ('low', 'normal', 'high', 'critical')",
+            name="ck_tickets_priority",
+        ),
+        Index("ix_tickets_requester_email_status", "requester_email", "status"),
+        Index("ix_tickets_slack_thread", "slack_channel_id", "slack_thread_ts"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    category_id = Column(
+        Integer, ForeignKey("ticket_categories.id", ondelete="SET NULL"), nullable=True
+    )
+    app_id = Column(Integer, ForeignKey(_FK_APPS_ID, ondelete="SET NULL"), nullable=True)
+    subject = Column(String(200), nullable=False)
+    status = Column(String(16), nullable=False, default="open", index=True)
+    priority = Column(String(16), nullable=False, default="normal")
+    requester_email = Column(String, nullable=False, index=True)
+    requester_username = Column(String, nullable=True)
+    requester_name = Column(String, nullable=True)
+    requester_keycloak_id = Column(String, nullable=True, index=True)
+    assignee = Column(String, nullable=True)
+    slack_channel_id = Column(String(64), nullable=True)
+    slack_thread_ts = Column(String(32), nullable=True)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False, index=True)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow)
+    last_message_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    resolved_at = Column(UTCDateTime, nullable=True)
+    closed_at = Column(UTCDateTime, nullable=True)
+
+    category = relationship("TicketCategory", foreign_keys=[category_id])
+    app = relationship("App", foreign_keys=[app_id])
+    messages = relationship(
+        "TicketMessage",
+        back_populates="ticket",
+        cascade=_REL_ALL_DELETE_ORPHAN,
+        order_by="TicketMessage.id",
+    )
+
+    @property
+    def reference(self) -> str:
+        return f"INC-{self.id:05d}" if self.id else "INC-?"
+
+
+class TicketMessage(Base):
+    """One chat line on a ticket (requester, agent, Slack reply or system event)."""
+
+    __tablename__ = "ticket_messages"
+    __table_args__ = (
+        Index("ix_ticket_messages_ticket_id_id", "ticket_id", "id"),
+        UniqueConstraint("ticket_id", "slack_ts", name="uq_ticket_messages_slack_ts"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    ticket_id = Column(
+        Integer, ForeignKey("tickets.id", ondelete="CASCADE"), nullable=False
+    )
+    # requester | agent | slack | system
+    author_kind = Column(String(16), nullable=False)
+    author_name = Column(String, nullable=True)
+    author_email = Column(String, nullable=True)
+    body = Column(Text, nullable=False)
+    slack_ts = Column(String(32), nullable=True)
+    created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+
+    ticket = relationship("Ticket", back_populates="messages")

@@ -52,7 +52,7 @@ SCHEMA: dict[str, Any] = {
         "date_from": {"type": "string", "maxLength": 10},
         "date_to": {"type": "string", "maxLength": 10},
         "status": {"type": "array", "items": {"type": "string", "enum": _STATUSES}, "maxItems": 3},
-        "domain": {"type": "array", "items": {"type": "string", "enum": sorted(DOMAINS)}, "maxItems": 13},
+        "domain": {"type": "array", "items": {"type": "string", "enum": sorted(DOMAINS)}, "maxItems": len(DOMAINS)},
         "severity": {"type": "array", "items": {"type": "string", "enum": _SEVERITIES}, "maxItems": 5},
         "explanation": {"type": "string", "maxLength": 400},
     },

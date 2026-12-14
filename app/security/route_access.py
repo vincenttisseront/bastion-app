@@ -57,6 +57,10 @@ PUBLIC_ROUTES_ALLOWLIST: dict[str, str] = {
     "/logout": "clears break-glass + native OIDC bastion_session; safe without session",
     "/health": "liveness probe, non-sensitive",
     "/api/health": "monitoring probe, non-sensitive",
+    "/api/integrations/slack/events": (
+        "Slack Events API receiver (ticketing) — called by Slack, authenticated by "
+        "the HMAC request signature (signing secret, 5 min replay window)"
+    ),
     "/errors/403": _STATIC_ERROR_PAGE,
     "/errors/400": _STATIC_ERROR_PAGE,
     "/errors/404": _STATIC_ERROR_PAGE,
