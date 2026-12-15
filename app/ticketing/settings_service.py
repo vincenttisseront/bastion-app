@@ -154,11 +154,17 @@ def update_ticketing_settings(
     if mode not in SLACK_MODES:
         raise TicketingSettingsError("Mode Slack inconnu.")
     recipients = normalize_recipients(default_recipients)
-    channel = validate_channel_id(slack_channel_id)
 
-    webhook = (slack_webhook_url or "").strip()
-    token = (slack_bot_token or "").strip()
-    signing = (slack_signing_secret or "").strip()
+    # Only the fields of the selected mode are read: the others are hidden in
+    # the form, and a browser may autofill them (saved login in the channel
+    # field, password in a secret field) without the admin seeing it.
+    if mode == "bot":
+        channel = validate_channel_id(slack_channel_id)
+    else:
+        channel = row.slack_channel_id
+    webhook = (slack_webhook_url or "").strip() if mode == "webhook" else ""
+    token = (slack_bot_token or "").strip() if mode == "bot" else ""
+    signing = (slack_signing_secret or "").strip() if mode == "bot" else ""
     if webhook and not _WEBHOOK_RE.match(webhook):
         raise TicketingSettingsError(
             "URL de webhook Slack invalide (attendu : https://hooks.slack.com/services/…)."

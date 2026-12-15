@@ -29,7 +29,7 @@
     </div>
     <div class="form-group">
       <label class="form-label" for="{{ fid }}-chan">{{ _('Canal Slack (mode bot)') }}</label>
-      <input id="{{ fid }}-chan" name="slack_channel_id" class="form-input mono" value="{{ cat.slack_channel_id or '' if cat else '' }}"
+      <input id="{{ fid }}-chan" name="slack_channel_id" class="form-input mono" autocomplete="off" spellcheck="false" value="{{ cat.slack_channel_id or '' if cat else '' }}"
              placeholder="{{ _('canal par défaut') }}">
     </div>
   </div>
