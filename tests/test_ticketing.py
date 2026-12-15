@@ -400,6 +400,66 @@ def test_admin_settings_rejects_invalid(client, db_session, form):
     assert row is None or not row.enabled
 
 
+def test_admin_settings_ignores_fields_of_other_slack_modes(client, db_session):
+    """Browser autofill in hidden Slack fields must not block saving (mode off)."""
+    resp = client.post(
+        "/admin/tickets/settings",
+        data={
+            "enabled": "1",
+            "default_recipients": "support@example.com",
+            "slack_mode": "off",
+            # What a password manager drops into the hidden fields.
+            "slack_channel_id": "admin",
+            "slack_webhook_url": "hunter2-password",
+            "slack_bot_token": "hunter2-password",
+            "slack_signing_secret": "hunter2-password",
+            "csrf_token": _csrf(client),
+        },
+        headers=ADMIN,
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    row = db_session.get(TicketingSettings, 1)
+    db_session.refresh(row)
+    assert row.enabled is True
+    assert row.slack_mode == "off"
+    assert row.slack_channel_id is None
+    assert row.slack_webhook_url_encrypted is None
+    assert row.slack_bot_token_encrypted is None
+    assert row.slack_signing_secret_encrypted is None
+
+    # Webhook mode: the bot-only fields are ignored, the webhook is kept.
+    resp = client.post(
+        "/admin/tickets/settings",
+        data={
+            "enabled": "1",
+            "slack_mode": "webhook",
+            "slack_webhook_url": WEBHOOK,
+            "slack_channel_id": "admin",
+            "slack_bot_token": "hunter2-password",
+            "csrf_token": _csrf(client),
+        },
+        headers=ADMIN,
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    db_session.refresh(row)
+    assert row.slack_mode == "webhook"
+    assert row.slack_webhook_url_encrypted
+    assert row.slack_bot_token_encrypted is None
+    assert row.slack_channel_id is None
+
+
+def test_admin_settings_page_disables_autofill_on_slack_fields(client, db_session):
+    page = client.get("/admin/tickets/settings", headers=ADMIN)
+    assert page.status_code == 200
+    for field in ("slack_webhook_url", "slack_bot_token", "slack_signing_secret"):
+        tag = page.text.split(f'name="{field}"', 1)[1].split(">", 1)[0]
+        assert 'autocomplete="new-password"' in tag
+    tag = page.text.split('name="slack_channel_id"', 1)[1].split(">", 1)[0]
+    assert 'autocomplete="off"' in tag
+
+
 # --- Slack ----------------------------------------------------------------------
 
 

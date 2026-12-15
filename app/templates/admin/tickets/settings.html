@@ -71,7 +71,7 @@
           </ol>
           <div class="form-group">
             <label class="form-label" for="tk-webhook">{{ _('URL du webhook') }}</label>
-            <input id="tk-webhook" name="slack_webhook_url" type="password" class="form-input"
+            <input id="tk-webhook" name="slack_webhook_url" type="password" class="form-input" autocomplete="new-password"
                    placeholder="{{ _('••••••• (enregistrée)') if ticketing.has_webhook_url else 'https://hooks.slack.com/services/…' }}">
           </div>
         </div>
@@ -89,18 +89,18 @@
           <div class="form-row">
             <div class="form-group">
               <label class="form-label" for="tk-bot-token">{{ _('Token bot') }}</label>
-              <input id="tk-bot-token" name="slack_bot_token" type="password" class="form-input"
+              <input id="tk-bot-token" name="slack_bot_token" type="password" class="form-input" autocomplete="new-password"
                      placeholder="{{ _('••••••• (enregistré)') if ticketing.has_bot_token else 'xoxb-…' }}">
             </div>
             <div class="form-group">
               <label class="form-label" for="tk-signing">{{ _('Signing secret') }}</label>
-              <input id="tk-signing" name="slack_signing_secret" type="password" class="form-input"
+              <input id="tk-signing" name="slack_signing_secret" type="password" class="form-input" autocomplete="new-password"
                      placeholder="{{ _('••••••• (enregistré)') if ticketing.has_signing_secret else _('requis pour recevoir les réponses') }}">
             </div>
           </div>
           <div class="form-group">
             <label class="form-label" for="tk-channel">{{ _('ID du canal par défaut') }}</label>
-            <input id="tk-channel" name="slack_channel_id" class="form-input mono" value="{{ ticketing.slack_channel_id }}" placeholder="C0123ABCDEF">
+            <input id="tk-channel" name="slack_channel_id" class="form-input mono" autocomplete="off" spellcheck="false" value="{{ ticketing.slack_channel_id }}" placeholder="C0123ABCDEF">
             <span class="form-help">{{ _('Une catégorie peut viser un autre canal.') }}</span>
           </div>
           <p class="form-help" style="margin:0;">{{ _('Dans le fil Slack d’un ticket, chaque réponse est transmise au demandeur. Commandes :') }}
@@ -174,5 +174,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/bastion-tickets-settings.js?v=20261211-tickets"></script>
+<script src="/static/js/bastion-tickets-settings.js?v=20261215-tickets3"></script>
 {% endblock %}
