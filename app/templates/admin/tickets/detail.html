@@ -64,7 +64,7 @@
             <dt>{{ _('E-mail') }}</dt><dd class="mono">{{ ticket.requester_email }}</dd>
             {% if ticket.requester_username %}<dt>{{ _('Identifiant') }}</dt><dd class="mono">{{ ticket.requester_username }}</dd>{% endif %}
             {% if ticket.category %}<dt>{{ _('Catégorie') }}</dt><dd>{{ ticket.category.name }}</dd>{% endif %}
-            {% if ticket.app %}<dt>{{ _('Application') }}</dt><dd><a href="/admin/apps/{{ ticket.app.slug }}/edit">{{ ticket.app.name }}</a></dd>{% endif %}
+            {% if ticket.app %}<dt>{{ _('Application') }}</dt><dd><a href="/admin/apps/{{ ticket.app.slug }}/edit">{{ ticket.app.label }}</a></dd>{% endif %}
             {% if ticket.slack_thread_ts %}<dt>Slack</dt><dd>{{ _('Fil ouvert dans') }} <span class="tk-code">{{ ticket.slack_channel_id }}</span></dd>{% endif %}
           </dl>
         </div>

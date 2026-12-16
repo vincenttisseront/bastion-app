@@ -37,7 +37,7 @@
             <dt>{{ _('Impact') }}</dt>
             <dd>{{ _(priority_labels[ticket.priority]) }}</dd>
             {% if ticket.category %}<dt>{{ _('Catégorie') }}</dt><dd>{{ ticket.category.name }}</dd>{% endif %}
-            {% if ticket.app %}<dt>{{ _('Application') }}</dt><dd>{{ ticket.app.name }}</dd>{% endif %}
+            {% if ticket.app %}<dt>{{ _('Application') }}</dt><dd>{{ ticket.app.label }}</dd>{% endif %}
             <dt>{{ _('Ouvert le') }}</dt>
             <dd>{{ ticket.created_at.strftime('%d/%m/%Y %H:%M') }}</dd>
           </dl>

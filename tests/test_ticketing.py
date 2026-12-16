@@ -10,7 +10,15 @@ import time
 import httpx
 import pytest
 
-from app.models import AuditLog, Ticket, TicketCategory, TicketingSettings, TicketMessage
+from app.models import (
+    AccessGrant,
+    App,
+    AuditLog,
+    Ticket,
+    TicketCategory,
+    TicketingSettings,
+    TicketMessage,
+)
 from app.secret_crypto import encrypt_secret
 from app.sso_settings import Settings
 from app.ticketing import notify, slack
@@ -96,6 +104,35 @@ def test_support_hidden_when_disabled(client, db_session):
     assert client.get("/support", headers=ALICE).status_code == 404
     page = client.get("/apps", headers=ALICE)
     assert 'href="/support"' not in page.text
+
+
+def test_support_page_lists_accessible_apps(client, db_session):
+    """Regression: the app picker must use App.label, not a non-existent App.name."""
+    _enable(db_session)
+    app = App(
+        slug="mantis",
+        label="Mantis",
+        upstream_url="https://10.0.31.112/",
+        access_mode="subdomain_proxy",
+        enabled=True,
+    )
+    db_session.add(app)
+    db_session.commit()
+    db_session.add(
+        AccessGrant(
+            subject_type="user",
+            keycloak_user_id="kc-user-alice",
+            resource_type="application",
+            application_id=app.id,
+            access_level="launch",
+            granted_by="admin@example.com",
+        )
+    )
+    db_session.commit()
+
+    page = client.get("/support", headers=ALICE)
+    assert page.status_code == 200
+    assert "Mantis" in page.text
 
 
 def test_user_declares_incident_and_agents_are_mailed(client, db_session, _capture):
