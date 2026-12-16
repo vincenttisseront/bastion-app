@@ -134,7 +134,7 @@ def ticket_summary_text(ticket: Ticket, first_message: str | None) -> str:
     if ticket.category is not None:
         meta.insert(0, f"*Catégorie* : {escape(ticket.category.name)}")
     if ticket.app is not None:
-        meta.append(f"*Application* : {escape(ticket.app.name)}")
+        meta.append(f"*Application* : {escape(ticket.app.label)}")
     lines.append(" · ".join(meta))
     if first_message:
         lines.append(_quote(_truncate(first_message)))

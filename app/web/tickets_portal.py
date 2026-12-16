@@ -76,7 +76,7 @@ def _accessible_apps(db: Session, user: UserContext) -> list[dict]:
         )
     except Exception:  # noqa: BLE001 — the picker is optional
         return []
-    out = [{"id": e.app.id, "name": e.app.name} for e in entries if e.app.name]
+    out = [{"id": e.app.id, "name": e.app.label} for e in entries if e.app.label]
     out.sort(key=lambda a: a["name"].lower())
     return out
 

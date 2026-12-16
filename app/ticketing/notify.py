@@ -102,7 +102,7 @@ def _meta_lines(ticket: Ticket) -> list[str]:
     if ticket.category is not None:
         lines.append(f"Catégorie : {ticket.category.name}")
     if ticket.app is not None:
-        lines.append(f"Application : {ticket.app.name}")
+        lines.append(f"Application : {ticket.app.label}")
     return lines
 
 
