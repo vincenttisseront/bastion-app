@@ -88,6 +88,7 @@ LINKS: dict[str, tuple[str, str]] = {
     "apps": ("Mes applications", "/apps"),
     "profile": ("Mon profil", "/profile"),
     "security": ("Sécurité de mon compte", "/profile#section-security"),
+    "support": ("Déclarer un incident", "/support"),
 }
 
 _LEVEL_LABELS = {"view": "Lecture seule", "launch": "Ouverture", "manage": "Gestion"}
@@ -381,6 +382,22 @@ def _links(keys: list[str], locale: str) -> list[dict[str, str]]:
     return [{"label": t(LINKS[k][0], locale), "url": LINKS[k][1]} for k in seen[:3]]
 
 
+def _with_support_link(reply: CompanionReply, db: Session, locale: str) -> CompanionReply:
+    """Point contact answers to the incident desk when it is turned on."""
+    label, url = LINKS["support"]
+    if reply.topic != TOPIC_CONTACT or any(l.get("url") == url for l in reply.links):
+        return reply
+    try:
+        from app.ticketing.settings_service import ticketing_enabled
+
+        if not ticketing_enabled(db):
+            return reply
+    except Exception:  # noqa: BLE001 — contact text must still render
+        return reply
+    reply.links = [{"label": t(label, locale), "url": url}, *reply.links][:3]
+    return reply
+
+
 def refusal_reply(branding: dict[str, Any], locale: str) -> CompanionReply:
     company = str(branding.get("company_name") or "").strip() or "la société"
     return CompanionReply(
@@ -555,7 +572,7 @@ async def ask(
 
     muted_for = responder.mute_remaining_minutes(db, user_key)
     if muted_for:
-        reply = muted_reply(branding, locale, muted_for)
+        reply = _with_support_link(muted_reply(branding, locale, muted_for), db, locale)
         audit_message(db, user, topic=reply.topic, source=reply.source, ip_address=ip_address)
         return reply
 
@@ -634,6 +651,7 @@ async def ask(
             locale=locale,
         )
         reply.notices = outcome.notices
+    reply = _with_support_link(reply, db, locale)
     audit_message(
         db, user, topic=reply.topic, source=reply.source, ip_address=ip_address, signal=signal
     )

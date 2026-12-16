@@ -336,6 +336,25 @@ async def test_no_contact_configured_says_so(db_session, on, fake_llm):
     assert reply.contact["value"] == "" and "administrateur" in reply.contact["label"]
 
 
+async def test_contact_topic_links_to_support_desk_when_enabled(db_session, on, fake_llm):
+    """Regression: a contact answer must point to /support once the desk is on."""
+    _branding(db_session)
+    from app.models import TicketingSettings
+
+    db_session.add(TicketingSettings(id=1, enabled=True))
+    db_session.commit()
+    fake_llm(_answer(topic="contact", answer="Vous pouvez nous contacter.", links=["apps"]))
+    reply = await companion.ask(db_session, on, _user(), "Comment contacter le support ?")
+    assert reply.links[0]["url"] == "/support"
+
+
+async def test_contact_topic_has_no_support_link_when_disabled(db_session, on, fake_llm):
+    _branding(db_session)
+    fake_llm(_answer(topic="contact", answer="Vous pouvez nous contacter.", links=["apps"]))
+    reply = await companion.ask(db_session, on, _user(), "Comment contacter le support ?")
+    assert "/support" not in [l["url"] for l in reply.links]
+
+
 # ── facts: the requester's own data only ─────────────────────────────────────
 
 
