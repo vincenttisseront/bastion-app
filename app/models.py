@@ -176,6 +176,10 @@ class App(Base):
     m2m_bypass_paths = Column(Text, nullable=True)
     # Long proxy timeouts + WebSocket upgrade headers on m2m_bypass_paths locations.
     m2m_bypass_long_timeout = Column(Boolean, default=False, nullable=False)
+    # Declarative SSO gate on public_proxy (JSON list of path prefixes/exacts that
+    # require portal SSO — e.g. a showcase site's /admin — while the rest of the
+    # vhost stays public). Meaningless outside access_mode=public_proxy.
+    sso_gated_paths = Column(Text, nullable=True)
     # Verify upstream TLS cert from bastion (robotic httpx + nginx). Off for LAN/self-signed.
     upstream_tls_verify = Column(Boolean, default=False, nullable=False)
     healthcheck_url = Column(String, nullable=True)

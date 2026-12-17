@@ -15,7 +15,9 @@ from sqlalchemy.orm import Session
 
 from app import re_safe
 from app.access_modes import normalize_access_mode
-from app.bastion.nginx_error_pages import server_error_pages_lines
+from app.bastion.m2m_policy import nginx_location_specs
+from app.bastion.nginx_error_pages import error_page_lines, server_error_pages_lines
+from app.bastion.public_proxy_sso_gate import gated_paths_for_app
 from app.bastion.redirect_fqdns import active_redirect_fqdns, generate_redirect_server_block
 from app.bastion.upstream_proxy import upstream_origin
 from app.bastion.upstream_tls import (
@@ -23,9 +25,13 @@ from app.bastion.upstream_tls import (
     resolve_upstream_tls_verify,
 )
 from app.models import App
-from app.sso_settings import Settings
+from app.sso_settings import Settings, get_settings
 
 _SAFE_SLUG = re_safe.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
+
+# error_page lines for a gated location — 401/403/503 go to the portal redirect
+# instead of the static HTML page (same split as subdomain_proxy).
+_GATED_ERROR_PAGE_LINES = error_page_lines("html", indent="        ", exclude=(401, 403, 503))
 
 
 def iter_public_proxy_apps(db: Session) -> list[App]:
@@ -61,11 +67,128 @@ def public_proxy_inventory_entry(app: App) -> dict[str, Any]:
         "upstream_host": _upstream_host(app.upstream_url or ""),
         "access_mode": "public_proxy",
         "bastion_auth": False,
+        "sso_gated_paths": gated_paths_for_app(app),
     }
 
 
-def generate_public_proxy_server_block(app: App) -> str:
-    """One HTTP server{} for front nginx — transparent proxy, no auth."""
+def _gated_location_specs(paths: list[str]) -> list[tuple[str, str]]:
+    """``nginx_location_specs`` plus the bare (no trailing slash) exact match
+    for every prefix entry.
+
+    nginx_location_specs() alone emits only ``^~ /admin/``: a request to the
+    bare ``/admin`` (no trailing slash) would then fall through to the public
+    ``location /`` instead of the SSO gate — fail-open, the wrong direction
+    for a gate (M2M bypass paths use the same helper safely: there, missing
+    the bare form only means that one path keeps requiring SSO).
+    """
+    specs = nginx_location_specs(paths)
+    seen = {key for key, _ in specs}
+    for p in paths:
+        if not p.endswith("/"):
+            continue
+        bare = p.rstrip("/")
+        key = f"= {bare}"
+        if bare and key not in seen:
+            seen.add(key)
+            specs.append((key, "prefix"))
+    return specs
+
+
+def _sso_gated_locations(
+    *, specs: list[tuple[str, str]], slug: str, ssl_lines: list[str]
+) -> list[str]:
+    """auth_request-gated locations on an otherwise-public vhost.
+
+    Same auth backend + cookie capture as subdomain_proxy's location /, scoped
+    to the declared paths only. Identity headers are forwarded to the upstream
+    the same way (trusted-header SSO), never from raw $http_*.
+    """
+    lines: list[str] = []
+    for spec, _kind in specs:
+        lines.extend(
+            [
+                f"    location {spec} {{",
+                "        modsecurity off;",
+                "        # Snapshot from cookie module — no if{} / map cycle / 418 gate.",
+                "        set $bastion_pass_session $cookie_bastion_session;",
+                "        set $bastion_pass_cookie $http_cookie;",
+                '        set $bastion_auth_cookie '
+                '"bastion_session=$bastion_pass_session; $bastion_pass_cookie";',
+                "        auth_request /internal/subdomain-auth;",
+                "        auth_request_set $bastion_auth_err $upstream_http_x_auth_error;",
+                "        auth_request_set $bastion_auth_app $upstream_http_x_auth_app;",
+                "        auth_request_set $auth_user $upstream_http_x_auth_user;",
+                "        auth_request_set $auth_app $upstream_http_x_auth_app;",
+                "        auth_request_set $auth_email $upstream_http_x_auth_request_email;",
+                "        auth_request_set $auth_preferred "
+                "$upstream_http_x_auth_preferred_username;",
+                "        auth_request_set $auth_display $upstream_http_x_auth_display_name;",
+                "        auth_request_set $auth_groups $upstream_http_x_auth_groups;",
+                "        auth_request_set $auth_source $upstream_http_x_auth_source;",
+                f"        error_page 401 403 503 = @portal_redirect_{slug};",
+                *_GATED_ERROR_PAGE_LINES,
+                "        proxy_intercept_errors off;",
+                "",
+                "        proxy_pass $app_upstream;",
+                "        proxy_redirect off;",
+                "        proxy_http_version 1.1;",
+                "        proxy_set_header Upgrade $http_upgrade;",
+                "        proxy_set_header Connection $connection_upgrade;",
+                "        proxy_buffering off;",
+                "        proxy_request_buffering off;",
+                "        proxy_read_timeout 3600s;",
+                "        proxy_send_timeout 3600s;",
+                *ssl_lines,
+                "        proxy_set_header Host $host;",
+                "        proxy_set_header X-Real-IP $remote_addr;",
+                "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+                "        proxy_set_header X-Forwarded-Proto $bastion_forwarded_proto;",
+                "        proxy_set_header X-Forwarded-Host $host;",
+                "        proxy_set_header X-Auth-User $auth_user;",
+                "        proxy_set_header X-Auth-App $auth_app;",
+                "        proxy_set_header X-Auth-Email $auth_email;",
+                "        proxy_set_header X-Auth-Preferred-Username $auth_preferred;",
+                "        proxy_set_header X-Auth-Display-Name $auth_display;",
+                "        proxy_set_header X-Auth-Groups $auth_groups;",
+                "        proxy_set_header X-Auth-Source $auth_source;",
+                "        proxy_set_header X-Remote-User $bastion_remote_user;",
+                "    }",
+                "",
+            ]
+        )
+    return lines
+
+
+def _portal_redirect_location(*, slug: str, portal_esc: str, fqdn_esc: str) -> list[str]:
+    """Same unauth landing as subdomain_proxy — fetch()/XHR gets 401 in-place,
+    a missing app session bounces to vault impersonate, else → portal login."""
+    unauth_fetch_body = (
+        '{"code":"unauthorized","message":"Authentification requise : '
+        'reconnectez-vous sur le portail."}'
+    )
+    return [
+        "",
+        f"    location @portal_redirect_{slug} {{",
+        "        default_type application/json;",
+        "        if ($bastion_unauth_return_401 = 1) {",
+        f"            return 401 '{unauth_fetch_body}';",
+        "        }",
+        "        if ($bastion_auth_err = no-app-session) {",
+        f"            return 302 https://{portal_esc}/api/internal/impersonate/{slug};",
+        "        }",
+        f"        return 302 https://{portal_esc}/auth/login"
+        "?rd=https://$bastion_vhost_fqdn$request_uri&bastion_sub=1&ae=$bastion_auth_err;",
+        "    }",
+    ]
+
+
+def generate_public_proxy_server_block(app: App, settings: Settings | None = None) -> str:
+    """One HTTP server{} for front nginx — transparent proxy, no auth.
+
+    Unless the app declares ``sso_gated_paths`` (back-office carve-out on an
+    otherwise public site): those paths get the same portal SSO as
+    subdomain_proxy while the rest of the vhost (location /) stays public.
+    """
     fqdn = (app.public_fqdn or "").strip()
     slug = app.slug
     if not _SAFE_SLUG.match(slug):
@@ -78,6 +201,7 @@ def generate_public_proxy_server_block(app: App) -> str:
     fqdn_esc = _nginx_escape(fqdn)
     upstream_is_https = origin.lower().startswith("https://")
     tls_verify = resolve_upstream_tls_verify(app)
+    gated_specs = _gated_location_specs(gated_paths_for_app(app))
 
     ssl_lines: list[str] = []
     if upstream_is_https:
@@ -107,6 +231,12 @@ def generate_public_proxy_server_block(app: App) -> str:
         ]
         return lines
 
+    portal_esc = ""
+    if gated_specs:
+        settings = settings or get_settings()
+        portal = (settings.portal_domain or "portal.example.com").strip()
+        portal_esc = _nginx_escape(portal)
+
     lines = [
         f"# [{slug}] public_proxy — {fqdn} (no bastion auth; generated from App DB)",
         "server {",
@@ -123,16 +253,65 @@ def generate_public_proxy_server_block(app: App) -> str:
         "",
         "    # Empty defaults for log_format app (nginx 1.30+).",
         '    set $bastion_auth_err "";',
+        '    set $bastion_auth_app "";',
         '    set $auth_email "";',
         '    set $auth_user "";',
         '    set $auth_app "";',
         '    set $auth_source "";',
         '    set $auth_preferred "";',
+        '    set $auth_display "";',
+        '    set $auth_groups "";',
         "",
         f'    set $app_upstream "{origin_esc}";',
+        *(
+            [
+                f'    set $bastion_vhost_fqdn "{fqdn_esc}";',
+                "    set $bastion_app_upstream bastion-app:8000;",
+            ]
+            if gated_specs
+            else []
+        ),
         "",
-        *server_error_pages_lines(auth_request_off=False),
+        *server_error_pages_lines(auth_request_off=bool(gated_specs)),
         "",
+        *(
+            [
+                "    include /etc/nginx/snippets/subdomain_auth_common.conf;",
+                "",
+                "    # SSO session-cookie hop (admin → portal → back) — same contract",
+                "    # as subdomain_proxy, only wired up when sso_gated_paths is set.",
+                "    location = /.bastion/session-cookies {",
+                "        auth_request off;",
+                "        modsecurity off;",
+                "        proxy_pass http://$bastion_app_upstream/api/internal/session-cookie-hop;",
+                "        proxy_http_version 1.1;",
+                f"        proxy_set_header Host {portal_esc};",
+                "        proxy_set_header X-Real-IP $remote_addr;",
+                "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+                "        proxy_set_header X-Forwarded-Proto $bastion_forwarded_proto;",
+                "        proxy_set_header X-Forwarded-Host $host;",
+                "        proxy_set_header Cookie $http_cookie;",
+                "        proxy_pass_request_body off;",
+                "    }",
+                "",
+                "    location = /.bastion/sso-session-mirror {",
+                "        auth_request off;",
+                "        modsecurity off;",
+                "        proxy_pass http://$bastion_app_upstream/api/internal/sso-session-mirror;",
+                "        proxy_http_version 1.1;",
+                f"        proxy_set_header Host {portal_esc};",
+                "        proxy_set_header X-Real-IP $remote_addr;",
+                "        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;",
+                "        proxy_set_header X-Forwarded-Proto $bastion_forwarded_proto;",
+                "        proxy_set_header X-Forwarded-Host $host;",
+                "        proxy_set_header Cookie $http_cookie;",
+                "        proxy_pass_request_body off;",
+                "    }",
+                "",
+            ]
+            if gated_specs
+            else []
+        ),
         "    # Optional health probe — no auth",
         "    location = /healthz {",
         "        modsecurity off;",
@@ -151,26 +330,42 @@ def generate_public_proxy_server_block(app: App) -> str:
         *_proxy_common(force_upgrade=True),
         "    }",
         "",
+        *(
+            [
+                "    # Declared SSO-gated path(s) (sso_gated_paths) — portal auth required;",
+                "    # must come before location / (longest-prefix match already wins, but",
+                "    # these are explicit so the carve-out is easy to find in the conf).",
+                *_sso_gated_locations(specs=gated_specs, slug=slug, ssl_lines=ssl_lines),
+            ]
+            if gated_specs
+            else []
+        ),
         "    # Main route — transparent proxy, no bastion authentication",
         "    location / {",
         *_proxy_common(force_upgrade=False),
         "    }",
+        *(
+            _portal_redirect_location(slug=slug, portal_esc=portal_esc, fqdn_esc=fqdn_esc)
+            if gated_specs
+            else []
+        ),
         "}",
         "",
     ]
     return "\n".join(lines) + generate_redirect_server_block(app)
 
 
-def generate_public_proxy_apps_nginx(db: Session) -> str:
+def generate_public_proxy_apps_nginx(db: Session, settings: Settings | None = None) -> str:
     """Full nginx conf for all public_proxy apps (front nginx include)."""
     header = [
         "# Generated by bastion-app — public_proxy apps from App DB",
-        "# No bastion authentication (SSO / RBAC / FastAPI internal). Do not edit by hand.",
+        "# No bastion authentication (SSO / RBAC / FastAPI internal), except any",
+        "# declared sso_gated_paths carve-out. Do not edit by hand.",
         "",
     ]
     blocks: list[str] = []
     for app in iter_public_proxy_apps(db):
-        blocks.append(generate_public_proxy_server_block(app))
+        blocks.append(generate_public_proxy_server_block(app, settings))
     if not blocks:
         header.append("# (no enabled public_proxy apps)")
         header.append("")
@@ -194,7 +389,7 @@ def write_public_proxy_apps_exports(db: Session, settings: Settings) -> dict[str
     per_app_dir = exports_path / "nginx-public-proxy-apps"
     per_app_dir.mkdir(parents=True, exist_ok=True)
 
-    conf_path.write_text(generate_public_proxy_apps_nginx(db), encoding="utf-8")
+    conf_path.write_text(generate_public_proxy_apps_nginx(db, settings), encoding="utf-8")
     inventory = generate_public_proxy_apps_inventory(db)
     inventory_path.write_text(
         json.dumps(inventory, indent=2, ensure_ascii=False) + "\n",
@@ -206,7 +401,7 @@ def write_public_proxy_apps_exports(db: Session, settings: Settings) -> dict[str
         name = f"{app.slug}.conf"
         keep.add(name)
         (per_app_dir / name).write_text(
-            generate_public_proxy_server_block(app), encoding="utf-8"
+            generate_public_proxy_server_block(app, settings), encoding="utf-8"
         )
     for stale in per_app_dir.glob("*.conf"):
         if stale.name not in keep:

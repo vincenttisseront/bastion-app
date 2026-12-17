@@ -230,6 +230,22 @@
           </label>
         </div>
 
+        <div id="sso-gate-wrap" {% if app.access_mode != 'public_proxy' %}hidden{% endif %}>
+          <h4 class="form-section-title" style="margin-top:var(--sp-4);font-size:1rem;">{{ _('Chemins protégés par SSO') }}</h4>
+          <p class="form-help" id="sso-gate-help">
+            {{ _('Site public par défaut (aucune auth). Les chemins listés ici (ex. un back-office) ') }}
+{{ _('passent par le SSO du portail — même mécanisme que « Sous-domaine dédié ».') }}
+
+          </p>
+          <div class="form-group">
+            <label class="form-label" for="sso_gated_paths">{{ _('Chemins SSO (un par ligne)') }}</label>
+            <textarea id="sso_gated_paths" name="sso_gated_paths" class="form-input mono" rows="3"
+              placeholder="/admin/">{{ sso_gated_paths_text | default('') }}</textarea>
+            <p class="form-help">{{ _('Préfixe avec « / » final (ex.') }} <span class="mono">/admin/</span>{{ _(') pour couvrir tout le sous-chemin, ou chemin exact. Interdit :') }} <span class="mono">/</span> seul.</p>
+            {% if errors.sso_gated_paths %}<div class="form-error">{{ errors.sso_gated_paths }}</div>{% endif %}
+          </div>
+        </div>
+
         <label class="form-check" id="upstream-tls-verify-wrap" {% if app.access_mode == 'sso_gate' %}hidden{% endif %}>
           <input type="checkbox" name="upstream_tls_verify" id="upstream_tls_verify"{% if app.upstream_tls_verify %} checked{% endif %}>
           {{ _('Vérifier le certificat TLS de l’upstream (depuis le bastion)') }}

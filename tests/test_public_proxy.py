@@ -228,3 +228,46 @@ def test_iter_public_proxy_apps_filters(db_session):
     )
     db_session.commit()
     assert [a.slug for a in iter_public_proxy_apps(db_session)] == ["status"]
+
+
+def test_public_proxy_sso_gated_admin_path():
+    """sso_gated_paths carves an SSO-gated location out of an otherwise-public vhost."""
+    app = App(
+        slug="ar-systems-site",
+        label="AR Systems — Vitrine",
+        upstream_url="http://10.20.0.50:8080/",
+        access_mode="public_proxy",
+        public_fqdn="www.ar-systems.fr",
+        sso_gated_paths='["/admin/"]',
+    )
+    block = generate_public_proxy_server_block(app, _settings())
+
+    # The rest of the site stays public — location / is still auth-free.
+    public_section = block.split("location / {", 1)[1].split("@portal_redirect", 1)[0]
+    assert "auth_request" not in public_section
+
+    # /admin/ (prefix) and bare /admin are both gated — no fail-open gap.
+    assert "location ^~ /admin/ {" in block
+    assert "location = /admin {" in block
+    assert block.count("auth_request /internal/subdomain-auth;") == 2
+    assert "include /etc/nginx/snippets/subdomain_auth_common.conf;" in block
+    assert "location = /.bastion/session-cookies {" in block
+    assert "location = /.bastion/sso-session-mirror {" in block
+    assert "@portal_redirect_ar-systems-site" in block
+    assert 'set $bastion_vhost_fqdn "www.ar-systems.fr";' in block
+    for needle in ("X-Auth-Email", "X-Auth-Preferred-Username", "X-Remote-User"):
+        assert needle in block
+
+
+def test_public_proxy_without_gated_paths_still_auth_free():
+    """No sso_gated_paths → byte-for-byte the old unauthenticated behaviour."""
+    app = App(
+        slug="status",
+        label="Status",
+        upstream_url="http://10.20.0.120:8080/",
+        access_mode="public_proxy",
+        public_fqdn="status.example.com",
+    )
+    block = generate_public_proxy_server_block(app)
+    for needle in ("auth_request", "subdomain_auth_common", "portal_redirect", "@app_"):
+        assert needle not in block

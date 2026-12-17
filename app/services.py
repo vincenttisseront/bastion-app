@@ -16,6 +16,7 @@ from app.access_modes import (
 from app.audit import log_action
 from app.bastion.bastion_fields import normalize_auth_mode, normalize_sso_bridge
 from app.bastion.m2m_policy import m2m_flags_for, normalize_bypass_paths
+from app.bastion.public_proxy_sso_gate import normalize_gated_paths, sso_gate_flags_for
 from app.database import get_db
 from app.models import App
 from app.rbac.effective_access_service import get_effective_apps_for_user
@@ -79,6 +80,7 @@ class AppCreate(BaseModel):
     m2m_accept_bearer: bool = False
     m2m_bypass_paths: str | None = None
     m2m_bypass_long_timeout: bool = False
+    sso_gated_paths: str | None = None
     upstream_tls_verify: bool = False
     tile_icon: str | None = None
     description: str | None = None
@@ -111,6 +113,7 @@ class AppUpdate(BaseModel):
     m2m_accept_bearer: bool | None = None
     m2m_bypass_paths: str | None = None
     m2m_bypass_long_timeout: bool | None = None
+    sso_gated_paths: str | None = None
     upstream_tls_verify: bool | None = None
     tile_icon: str | None = None
     description: str | None = None
@@ -142,6 +145,7 @@ class AppOut(BaseModel):
     m2m_accept_bearer: bool = False
     m2m_bypass_paths: str | None = None
     m2m_bypass_long_timeout: bool = False
+    sso_gated_paths: str | None = None
     upstream_tls_verify: bool = False
     tile_icon: str | None
     description: str | None = None
@@ -272,6 +276,10 @@ def create_app(
             m2m_bypass_long_timeout=payload.get("m2m_bypass_long_timeout", False),
         )
     )
+    gated_paths, gated_errs = normalize_gated_paths(payload.get("sso_gated_paths"))
+    if gated_errs:
+        raise HTTPException(status_code=422, detail={"sso_gated_paths": gated_errs})
+    payload.update(sso_gate_flags_for(mode, sso_gated_paths=gated_paths))
     _apply_upstream_tls_verify(payload, mode)
     payload["identity_password_session_cache"] = bool(
         payload.get("identity_password_session_cache")
@@ -347,6 +355,18 @@ def _apply_m2m_on_update(updates: dict, app: App, mode: str) -> dict | None:
     return None
 
 
+def _apply_sso_gate_on_update(updates: dict, app: App, mode: str) -> dict | None:
+    """Merge the SSO-gated-paths field into ``updates``. 422 detail on path errors."""
+    if mode == "public_proxy" and "sso_gated_paths" not in updates:
+        return None
+    raw_paths = updates.get("sso_gated_paths", app.sso_gated_paths)
+    paths, path_errs = normalize_gated_paths(raw_paths)
+    if path_errs and "sso_gated_paths" in updates:
+        return {"sso_gated_paths": path_errs}
+    updates.update(sso_gate_flags_for(mode, sso_gated_paths=paths))
+    return None
+
+
 def _apply_auth_bridge_on_update(updates: dict, app: App) -> None:
     if "auth_mode" not in updates and "sso_bridge" not in updates:
         return
@@ -385,6 +405,9 @@ def update_app(
     m2m_err = _apply_m2m_on_update(updates, app, mode)
     if m2m_err:
         raise HTTPException(status_code=422, detail=m2m_err)
+    gate_err = _apply_sso_gate_on_update(updates, app, mode)
+    if gate_err:
+        raise HTTPException(status_code=422, detail=gate_err)
     _apply_upstream_tls_verify(updates, mode)
     _apply_auth_bridge_on_update(updates, app)
     for key, value in updates.items():
