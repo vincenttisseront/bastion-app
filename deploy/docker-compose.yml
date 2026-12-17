@@ -238,6 +238,11 @@ services:
       SSO_PORTAL_DEFAULT_REALM_SLUG: ${SSO_PORTAL_DEFAULT_REALM_SLUG:-default}
       ACME_CHALLENGE_WEBROOT: /var/www/acme-challenge
       BASTION_NGINX_SEED: /usr/share/bastion-nginx/seed
+      # 0 (default): try the shared nginx-logs volume first (chowned 101:65532
+      # below), fall back to tmpfs automatically if it is not writable — see
+      # fix-nginx-logs.sh. Set to 1 to force tmpfs again (pre-2026-12 default),
+      # e.g. if the volume's ownership cannot be fixed on this host.
+      BASTION_NGINX_FORCE_LOG_TMPFS: ${BASTION_NGINX_FORCE_LOG_TMPFS:-0}
     volumes:
       - ${SSO_PORTAL_DATA_DIR:-./data/sso-portal}/exports:/var/lib/sso-portal/exports:ro
       - ${SSO_PORTAL_DATA_DIR:-./data/sso-portal}/certs:/etc/nginx/ssl:ro
