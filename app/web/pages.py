@@ -59,6 +59,11 @@ from app.bastion.m2m_policy import (
     m2m_flags_for,
     normalize_bypass_paths,
 )
+from app.bastion.public_proxy_sso_gate import (
+    gated_paths_for_app,
+    normalize_gated_paths,
+    sso_gate_flags_for,
+)
 from app.bastion.pending_host_service import (
     approve_pending_host,
     hostname_is_managed,
@@ -353,6 +358,27 @@ def _apply_m2m_config(
     return {}
 
 
+def _sso_gated_paths_text(app: App | None = None, raw: str | None = None) -> str:
+    if raw is not None:
+        paths, _ = normalize_gated_paths(raw)
+        return "\n".join(paths)
+    if app is None:
+        return ""
+    return "\n".join(gated_paths_for_app(app))
+
+
+def _apply_sso_gate_config(
+    app: App, *, access_mode: str, sso_gated_paths_raw: str
+) -> dict[str, str]:
+    """Apply the SSO-gated-paths field; return validation errors (empty if ok)."""
+    paths, path_errors = normalize_gated_paths(sso_gated_paths_raw)
+    if path_errors:
+        return {"sso_gated_paths": "; ".join(path_errors)}
+    flags = sso_gate_flags_for(access_mode, sso_gated_paths=paths)
+    app.sso_gated_paths = flags["sso_gated_paths"]
+    return {}
+
+
 def _apply_crushftp_admin_config(
     app: App,
     settings: Settings,
@@ -432,6 +458,7 @@ def _apps_edit_error_response(
     *,
     errors: dict,
     m2m_bypass_paths_text: str,
+    sso_gated_paths_text: str = "",
     auth_mode: str,
     sso_bridge: str,
     login_form_url: str,
@@ -475,6 +502,7 @@ def _apps_edit_error_response(
             app=app,
             errors=errors,
             m2m_bypass_paths_text=m2m_bypass_paths_text,
+            sso_gated_paths_text=sso_gated_paths_text,
             logo_url=logo_public_url(app),
             vault_enabled=vault_enabled_for_app(app.auth_mode, app.robotic_driver),
             rbac_grant_count=rbac_grant_count,
@@ -2497,6 +2525,7 @@ def admin_apps_create(
                 "m2m_accept_bearer": False,
                 "m2m_bypass_paths_text": "",
                 "m2m_bypass_long_timeout": False,
+                "sso_gated_paths_text": "",
                 **_auth_form_values(),
             },
             errors={},
@@ -2521,6 +2550,7 @@ def admin_apps_create_post(
     m2m_accept_bearer: str | None = Form(None),
     m2m_bypass_paths: str = Form(""),
     m2m_bypass_long_timeout: str | None = Form(None),
+    sso_gated_paths: str = Form(""),
     auth_mode: str = Form("sso"),
     sso_bridge: str = Form("trusted_headers"),
     login_form_url: str = Form(""),
@@ -2564,6 +2594,7 @@ def admin_apps_create_post(
         "m2m_accept_bearer": m2m_accept_bearer == "on",
         "m2m_bypass_paths_text": m2m_bypass_paths or "",
         "m2m_bypass_long_timeout": m2m_bypass_long_timeout == "on",
+        "sso_gated_paths_text": sso_gated_paths or "",
         **auth_values,
     }
     errors = validate_app_access_fields(mode, upstream_url, fqdn)
@@ -2584,6 +2615,9 @@ def admin_apps_create_post(
     _, m2m_path_errs = normalize_bypass_paths(m2m_bypass_paths)
     if m2m_path_errs:
         errors["m2m_bypass_paths"] = "; ".join(m2m_path_errs)
+    _, gate_path_errs = normalize_gated_paths(sso_gated_paths)
+    if gate_path_errs:
+        errors["sso_gated_paths"] = "; ".join(gate_path_errs)
     if len((description or "").strip()) > _DESC_MAX:
         errors["description"] = f"La description ne doit pas dépasser {_DESC_MAX} caractères."
     if db.query(App).filter_by(slug=slug).first():
@@ -2622,6 +2656,11 @@ def admin_apps_create_post(
         m2m_accept_bearer=m2m_accept_bearer == "on",
         m2m_bypass_paths_raw=m2m_bypass_paths,
         m2m_bypass_long_timeout=m2m_bypass_long_timeout == "on",
+    )
+    _apply_sso_gate_config(
+        app,
+        access_mode=mode,
+        sso_gated_paths_raw=sso_gated_paths,
     )
     _apply_auth_config(
         app,
@@ -2680,6 +2719,7 @@ def admin_apps_edit(
             app=app,
             errors={},
             m2m_bypass_paths_text=_m2m_bypass_paths_text(app),
+            sso_gated_paths_text=_sso_gated_paths_text(app),
             logo_url=logo_public_url(app),
             vault_enabled=vault_enabled_for_app(app.auth_mode, app.robotic_driver),
             rbac_grant_count=rbac_grant_count,
@@ -2733,6 +2773,7 @@ def admin_apps_edit_post(
     m2m_accept_bearer: str | None = Form(None),
     m2m_bypass_paths: str = Form(""),
     m2m_bypass_long_timeout: str | None = Form(None),
+    sso_gated_paths: str = Form(""),
     auth_mode: str = Form("sso"),
     sso_bridge: str = Form("trusted_headers"),
     login_form_url: str = Form(""),
@@ -2802,6 +2843,13 @@ def admin_apps_edit_post(
     # Re-apply only for validation when we will error-return; on success keep applied.
     if m2m_errs:
         errors.update(m2m_errs)
+    gate_errs = _apply_sso_gate_config(
+        app,
+        access_mode=mode,
+        sso_gated_paths_raw=sso_gated_paths,
+    )
+    if gate_errs:
+        errors.update(gate_errs)
     if len((description or "").strip()) > _DESC_MAX:
         errors["description"] = f"La description ne doit pas dépasser {_DESC_MAX} caractères."
     if errors:
@@ -2828,6 +2876,7 @@ def admin_apps_edit_post(
             app,
             errors=errors,
             m2m_bypass_paths_text=m2m_bypass_paths or "",
+            sso_gated_paths_text=sso_gated_paths or "",
             auth_mode=auth_mode,
             sso_bridge=sso_bridge,
             login_form_url=login_form_url,
@@ -2873,6 +2922,7 @@ def admin_apps_edit_post(
             app,
             errors=errors,
             m2m_bypass_paths_text=_m2m_bypass_paths_text(app),
+            sso_gated_paths_text=_sso_gated_paths_text(app),
             auth_mode=auth_mode,
             sso_bridge=sso_bridge,
             login_form_url=login_form_url,
