@@ -713,11 +713,16 @@ def app_favorite_remove(
 def app_public_link_add(
     app_id: int,
     request: Request,
+    path: str | None = None,
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings),
     user: UserContext = Depends(require_user_enriched),
 ):
-    """Pin a managed-domain public_proxy app on Mon profil → Mes liens."""
+    """Pin a managed-domain public_proxy app on Mon profil → Mes liens.
+
+    ``path`` is an optional sub-path shortcut (e.g. ``/admin/``) on the app's
+    public FQDN; left empty, the pin points at the site root.
+    """
     from app.web.portal_public_links import PublicLinkError, add_public_link
 
     try:
@@ -727,6 +732,7 @@ def app_public_link_add(
             keycloak_user_id=user.keycloak_user_id,
             application_id=app_id,
             actor=user.email or user.username or "user",
+            path=path,
             ip_address=_client_ip(request),
         )
     except PublicLinkError as exc:

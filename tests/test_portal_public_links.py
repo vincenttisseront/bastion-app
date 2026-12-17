@@ -181,6 +181,42 @@ def test_profile_tiles_split_linked_and_available(db_session):
     assert available[0]["id"] == grafana.id
 
 
+def test_add_public_link_with_path(db_session):
+    _seed_portal_domain(db_session)
+    settings = _settings()
+    app = _make_public_proxy(db_session, slug="zabbix", fqdn="zabbix.example.org")
+
+    assert add_public_link(
+        db_session,
+        settings,
+        keycloak_user_id="kc-alice",
+        application_id=app.id,
+        actor="alice@example.com",
+        path="/admin/",
+    )
+    linked, _available = profile_public_link_tiles(
+        db_session, settings, keycloak_user_id="kc-alice"
+    )
+    assert linked[0]["path"] == "/admin/"
+    assert linked[0]["launch_url"] == "https://zabbix.example.org/admin/"
+
+
+def test_add_public_link_rejects_invalid_path(db_session):
+    _seed_portal_domain(db_session)
+    settings = _settings()
+    app = _make_public_proxy(db_session, slug="zabbix", fqdn="zabbix.example.org")
+
+    with pytest.raises(PublicLinkError):
+        add_public_link(
+            db_session,
+            settings,
+            keycloak_user_id="kc-alice",
+            application_id=app.id,
+            actor="alice@example.com",
+            path="/",
+        )
+
+
 def test_audit_catalog_has_public_link_events():
     from app.audit.event_catalog import resolve_event
 

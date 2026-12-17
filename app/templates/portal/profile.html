@@ -142,11 +142,11 @@
           <div class="portal-apps-preview" aria-label="{{ _('Liens épinglés') }}" data-public-links-linked>
             {% for app in linked_public_apps %}
             <div class="portal-apps-preview-item portal-links-row" data-public-link-row data-app-id="{{ app.id }}">
-              <a class="portal-links-open" href="{{ app.launch_url }}" target="_blank" rel="noopener noreferrer" title="{{ app.public_fqdn }}">
+              <a class="portal-links-open" href="{{ app.launch_url }}" target="_blank" rel="noopener noreferrer" title="{{ app.public_fqdn }}{{ app.path }}">
                 <span class="portal-apps-preview-tile">{{ app_preview_icon(app) }}</span>
                 <span class="portal-links-meta">
                   <span class="portal-apps-preview-label truncate">{{ app.label }}</span>
-                  <span class="portal-links-fqdn mono truncate">{{ app.public_fqdn }}</span>
+                  <span class="portal-links-fqdn mono truncate">{{ app.public_fqdn }}{{ app.path }}</span>
                 </span>
               </a>
               <button
@@ -175,6 +175,14 @@
                   <span class="portal-links-fqdn mono truncate">{{ app.public_fqdn }}</span>
                 </span>
               </div>
+              <input
+                type="text"
+                class="form-input mono"
+                style="max-width:10rem;height:auto;padding:var(--sp-1) var(--sp-2);"
+                placeholder="{{ _('/admin/ (optionnel)') }}"
+                data-public-link-path
+                data-app-id="{{ app.id }}"
+              >
               <button
                 type="button"
                 class="btn btn-primary btn-sm"
@@ -569,8 +577,14 @@
     var appId = btn.getAttribute('data-app-id');
     var linked = btn.getAttribute('data-linked') === '1';
     if (!appId) return;
+    var url = '/api/apps/' + encodeURIComponent(appId) + '/public-link';
+    if (!linked) {
+      var pathInput = document.querySelector('[data-public-link-path][data-app-id="' + appId + '"]');
+      var path = pathInput ? pathInput.value.trim() : '';
+      if (path) url += '?path=' + encodeURIComponent(path);
+    }
     btn.disabled = true;
-    fetch('/api/apps/' + encodeURIComponent(appId) + '/public-link', {
+    fetch(url, {
       method: linked ? 'DELETE' : 'POST',
       headers: {
         'X-CSRF-Token': csrfToken(),
@@ -580,6 +594,7 @@
       .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
       .then(function (res) {
         if (!res.ok || !res.body || !res.body.ok) {
+          if (res.body && res.body.detail) window.alert(res.body.detail);
           btn.disabled = false;
           return;
         }
