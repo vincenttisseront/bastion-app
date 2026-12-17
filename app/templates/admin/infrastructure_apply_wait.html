@@ -31,6 +31,9 @@
 {{ _('Attente depuis') }} <span class="mono" id="wait-elapsed">{{ elapsed_sec | int }}</span>{{ _('s (limite') }} <span class="mono">{{ timeout_sec | int }}</span>s).
         Actualisation automatique toutes les <span class="mono">{{ poll_sec | int }}</span>s.
       </p>
+      <p class="form-help" id="wait-reconnecting" hidden style="color:var(--text-warning);">
+        {{ _('Serveur momentanément injoignable (rebuild en cours) — nouvelle tentative…') }}
+      </p>
       <p class="form-help">
         Signal : <code class="mono">{{ host_apply.request_path }}</code><br>
         Statut : <code class="mono">{{ host_apply.status_path }}</code>
