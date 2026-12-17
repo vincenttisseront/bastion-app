@@ -160,6 +160,7 @@ function initInfraApplyWait() {
   var pollMs = Number.parseInt(root.dataset.pollMs || '2000', 10);
   var startedAt = Number.parseInt(root.dataset.startedAt || '0', 10);
   var elapsedEl = document.getElementById('wait-elapsed');
+  var reconnectEl = document.getElementById('wait-reconnecting');
   if (startedAt > 0 && elapsedEl) {
     window.setInterval(function () {
       var sec = Math.max(0, Math.floor(Date.now() / 1000 - startedAt));
@@ -167,9 +168,28 @@ function initInfraApplyWait() {
     }, 1000);
   }
   if (!refreshUrl) return;
-  window.setTimeout(function () {
-    window.location.replace(refreshUrl);
-  }, Math.max(1000, pollMs));
+  var delay = Math.max(1000, pollMs);
+
+  // Probe with fetch before navigating: a bare window.location.replace() during
+  // a docker rebuild (nginx/bastion-app briefly recreated) hits the browser's
+  // own connection-refused interstitial and strands the admin off this page.
+  // fetch() lets us catch that network error in script and just retry instead.
+  function poll() {
+    fetch(refreshUrl, { credentials: 'same-origin', cache: 'no-store' })
+      .then(function (res) {
+        if (reconnectEl) reconnectEl.hidden = true;
+        if (res.ok) {
+          window.location.replace(refreshUrl);
+          return;
+        }
+        window.setTimeout(poll, delay);
+      })
+      .catch(function () {
+        if (reconnectEl) reconnectEl.hidden = false;
+        window.setTimeout(poll, delay);
+      });
+  }
+  window.setTimeout(poll, delay);
 }
 
 /** Strip leading and trailing occurrences of a single character (no regex). */
