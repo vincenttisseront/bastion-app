@@ -35,13 +35,13 @@ def _override_settings(client, settings: Settings) -> None:
     client.app.dependency_overrides[get_settings] = lambda: settings
 
 
-def _app(db: Session, *, slug: str = "transfer") -> App:
+def _app(db: Session, *, slug: str = "transfer", access_mode: str = "subdomain_proxy") -> App:
     app = App(
         slug=slug,
         label=slug.title(),
         upstream_url=f"https://{slug}.internal/",
         enabled=True,
-        access_mode="subdomain_proxy",
+        access_mode=access_mode,
         public_fqdn=f"{slug}.example.com",
         realm_slug="example-corp",
     )
@@ -126,6 +126,40 @@ def test_subdomain_auth_launch_grant_allows(client, db_session):
     groups_hdr = resp.headers.get("x-auth-groups") or ""
     assert "alice-group" in groups_hdr
     assert "ops" in groups_hdr
+
+
+@respx.mock
+def test_subdomain_auth_launch_grant_allows_public_proxy_app(client, db_session):
+    """public_proxy apps are hidden from "Mes applications" (CATALOGUE_EXCLUDED_
+    ACCESS_MODES), but an SSO-gated path on such an app still goes through
+    /internal/subdomain-auth and must honour an AccessGrant like any other
+    app — catalogue visibility and launch authorization are different checks.
+    Regression for a bug where get_effective_apps_for_user's catalogue filter
+    also silently excluded public_proxy apps from the authorization query,
+    making sso_gated_paths ungrantable no matter what grant existed."""
+    _override_settings(client, _settings())
+    _realm(db_session)
+    app = _app(db_session, slug="www", access_mode="public_proxy")
+    create_grant(
+        db_session,
+        AccessGrantCreate(
+            subject_type="user",
+            keycloak_user_id=KC_USER,
+            resource_type="application",
+            application_id=app.id,
+            access_level="launch",
+        ),
+        "admin",
+    )
+    db_session.commit()
+    respx.get(OIDC_URL).mock(return_value=_oidc_ok())
+
+    resp = client.get(
+        "/internal/subdomain-auth",
+        headers=_auth_headers(host="www.example.com", uri="/admin/"),
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("x-auth-app") == "www"
 
 
 @respx.mock
