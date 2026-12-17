@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.access_modes import app_launch_url, normalize_access_mode
 from app.audit import log_action
+from app.bastion.m2m_policy import validate_bypass_path
 from app.bastion.nginx_public_proxy_export import iter_public_proxy_apps
 from app.bastion.pending_host_service import (
     enabled_domain_names,
@@ -63,19 +64,37 @@ def list_eligible_public_proxy_apps(db: Session, settings: Settings) -> list[App
 
 def list_linked_app_ids(db: Session, keycloak_user_id: str | None) -> list[int]:
     """Return pinned public-proxy application ids, oldest pin first."""
+    return [app_id for app_id, _path in list_linked_links(db, keycloak_user_id)]
+
+
+def list_linked_links(
+    db: Session, keycloak_user_id: str | None
+) -> list[tuple[int, str | None]]:
+    """Return ``(application_id, path)`` pins, oldest first."""
     kid = (keycloak_user_id or "").strip()
     if not kid:
         return []
     rows = (
-        db.query(UserPublicAppLink.application_id)
+        db.query(UserPublicAppLink.application_id, UserPublicAppLink.path)
         .filter(UserPublicAppLink.keycloak_user_id == kid)
         .order_by(UserPublicAppLink.created_at.asc(), UserPublicAppLink.id.asc())
         .all()
     )
-    return [int(r[0]) for r in rows]
+    return [(int(r[0]), r[1]) for r in rows]
 
 
-def serialize_public_link_tile(app: App, *, is_linked: bool) -> dict:
+def linked_app_url(app: App, path: str | None) -> str:
+    """Launch URL for a pin: site root, or ``path`` appended on the public FQDN."""
+    p = (path or "").strip()
+    if not p:
+        return app_launch_url(app)
+    fqdn = (app.public_fqdn or "").strip()
+    return f"https://{fqdn}{p}"
+
+
+def serialize_public_link_tile(
+    app: App, *, is_linked: bool, path: str | None = None
+) -> dict:
     fqdn = (app.public_fqdn or "").strip()
     return {
         "id": app.id,
@@ -83,7 +102,8 @@ def serialize_public_link_tile(app: App, *, is_linked: bool) -> dict:
         "label": app.label,
         "description": app.description or "",
         "public_fqdn": fqdn,
-        "launch_url": app_launch_url(app),
+        "path": (path or "").strip(),
+        "launch_url": linked_app_url(app, path),
         "logo_url": logo_public_url(app),
         "is_linked": is_linked,
     }
@@ -97,16 +117,16 @@ def profile_public_link_tiles(
 ) -> tuple[list[dict], list[dict]]:
     """Return ``(linked_tiles, available_tiles)`` for Mon profil → Mes liens."""
     eligible = list_eligible_public_proxy_apps(db, settings)
-    linked_ids = list_linked_app_ids(db, keycloak_user_id)
-    linked_set = set(linked_ids)
+    links = list_linked_links(db, keycloak_user_id)
+    linked_set = {app_id for app_id, _path in links}
     by_id = {app.id: app for app in eligible}
 
     linked: list[dict] = []
-    for app_id in linked_ids:
+    for app_id, path in links:
         app = by_id.get(app_id)
         if app is None:
             continue
-        linked.append(serialize_public_link_tile(app, is_linked=True))
+        linked.append(serialize_public_link_tile(app, is_linked=True, path=path))
 
     available: list[dict] = [
         serialize_public_link_tile(app, is_linked=False)
@@ -129,6 +149,19 @@ def _require_eligible_app(
     return app
 
 
+def _normalize_link_path(path: str | None) -> str | None:
+    """Return a validated sub-path (e.g. ``/admin/``) or None for the site root."""
+    raw = (path or "").strip()
+    if not raw:
+        return None
+    normalized = validate_bypass_path(raw)
+    if normalized is None:
+        raise PublicLinkError(
+            "Chemin invalide (préfixe avec « / » final, ou chemin exact — pas « / » seul)"
+        )
+    return normalized
+
+
 def add_public_link(
     db: Session,
     settings: Settings,
@@ -136,13 +169,15 @@ def add_public_link(
     keycloak_user_id: str | None,
     application_id: int,
     actor: str,
+    path: str | None = None,
     ip_address: str | None = None,
 ) -> bool:
-    """Pin a managed public_proxy app. Returns True if created."""
+    """Pin a managed public_proxy app, optionally on a sub-path. Returns True if created."""
     kid = (keycloak_user_id or "").strip()
     if not kid:
         raise PublicLinkError("Identité utilisateur requise pour Mes liens")
     app = _require_eligible_app(db, settings, application_id)
+    normalized_path = _normalize_link_path(path)
 
     existing = (
         db.query(UserPublicAppLink)
@@ -156,6 +191,7 @@ def add_public_link(
         UserPublicAppLink(
             keycloak_user_id=kid,
             application_id=application_id,
+            path=normalized_path,
             created_at=utcnow(),
         )
     )

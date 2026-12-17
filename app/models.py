@@ -576,6 +576,9 @@ class UserPublicAppLink(Base):
         index=True,
     )
     created_at = Column(UTCDateTime, default=utcnow, nullable=False)
+    # Optional sub-path shortcut on the app's public FQDN (e.g. "/admin/" for a
+    # showcase site's back-office). None/empty pins the site root.
+    path = Column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint(
