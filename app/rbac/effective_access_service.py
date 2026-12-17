@@ -103,6 +103,7 @@ def get_effective_apps_for_user(
     group_names: Sequence[str] | None = None,
     realm_slug: str | None = None,
     application_id: int | None = None,
+    include_non_catalogue_modes: bool = False,
 ) -> list[EffectiveAppAccess]:
     """Return enabled apps the user can access, deduped by highest access_level.
 
@@ -110,6 +111,14 @@ def get_effective_apps_for_user(
     Group grants: subject_type=group on groups of ``realm_slug`` named in
     ``group_names`` (OIDC groups claim). ``application_id`` narrows the lookup
     to one application.
+
+    ``include_non_catalogue_modes``: by default, apps whose access_mode must
+    never appear in "Mes applications" (e.g. public_proxy) are excluded, since
+    most callers build that catalogue listing. Pass True for an actual
+    authorization check on one application (e.g. the public_proxy SSO-gated
+    path auth_request) — catalogue visibility and launch authorization are
+    different questions, and a public_proxy app with sso_gated_paths must
+    still be grantable even though it never shows up in the launcher.
     """
     subject, group_by_id = _subject_filter(
         db,
@@ -133,7 +142,7 @@ def get_effective_apps_for_user(
 
     by_app: dict[int, EffectiveAppAccess] = {}
     for grant, app in query.all():
-        if not is_user_catalogue_mode(app.access_mode):
+        if not include_non_catalogue_modes and not is_user_catalogue_mode(app.access_mode):
             continue
         if grant.subject_type == "user":
             source = "direct"
@@ -158,13 +167,20 @@ def user_can_launch_application(
     group_names: Sequence[str] | None = None,
     realm_slug: str | None = None,
 ) -> bool:
-    """True if effective AccessGrant grants at least ``launch`` on this application."""
+    """True if effective AccessGrant grants at least ``launch`` on this application.
+
+    This is an authorization check on one specific application, not a
+    catalogue listing, so non-catalogue access modes (public_proxy) are
+    included — otherwise a public_proxy app's SSO-gated paths could never be
+    granted.
+    """
     entries = get_effective_apps_for_user(
         db,
         keycloak_user_id=keycloak_user_id,
         group_names=group_names,
         realm_slug=realm_slug,
         application_id=application_id,
+        include_non_catalogue_modes=True,
     )
     return any(entry.can_launch for entry in entries)
 
