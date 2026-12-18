@@ -368,14 +368,32 @@ def _sso_gated_paths_text(app: App | None = None, raw: str | None = None) -> str
 
 
 def _apply_sso_gate_config(
-    app: App, *, access_mode: str, sso_gated_paths_raw: str
+    app: App,
+    settings: Settings,
+    *,
+    access_mode: str,
+    sso_gated_paths_raw: str,
+    sso_gated_secret: str = "",
+    sso_gated_secret_clear: bool = False,
 ) -> dict[str, str]:
-    """Apply the SSO-gated-paths field; return validation errors (empty if ok)."""
+    """Apply the SSO-gated-paths field; return validation errors (empty if ok).
+
+    ``sso_gated_secret``: blank keeps the existing ciphertext (if any), same
+    convention as the CrushFTP admin password. ``sso_gated_secret_clear`` wins
+    over a blank value, same convention as llm_clear_token.
+    """
     paths, path_errors = normalize_gated_paths(sso_gated_paths_raw)
     if path_errors:
         return {"sso_gated_paths": "; ".join(path_errors)}
     flags = sso_gate_flags_for(access_mode, sso_gated_paths=paths)
     app.sso_gated_paths = flags["sso_gated_paths"]
+    if normalize_access_mode(access_mode) != "public_proxy" or sso_gated_secret_clear:
+        app.sso_gated_secret_encrypted = None
+    elif sso_gated_secret.strip():
+        try:
+            app.sso_gated_secret_encrypted = encrypt_secret(sso_gated_secret.strip(), settings)
+        except ValueError as exc:
+            return {"sso_gated_secret": str(exc) or "Chiffrement du secret impossible"}
     return {}
 
 
@@ -2551,6 +2569,7 @@ def admin_apps_create_post(
     m2m_bypass_paths: str = Form(""),
     m2m_bypass_long_timeout: str | None = Form(None),
     sso_gated_paths: str = Form(""),
+    sso_gated_secret: str = Form(""),
     auth_mode: str = Form("sso"),
     sso_bridge: str = Form("trusted_headers"),
     login_form_url: str = Form(""),
@@ -2659,8 +2678,10 @@ def admin_apps_create_post(
     )
     _apply_sso_gate_config(
         app,
+        settings,
         access_mode=mode,
         sso_gated_paths_raw=sso_gated_paths,
+        sso_gated_secret=sso_gated_secret,
     )
     _apply_auth_config(
         app,
@@ -2774,6 +2795,8 @@ def admin_apps_edit_post(
     m2m_bypass_paths: str = Form(""),
     m2m_bypass_long_timeout: str | None = Form(None),
     sso_gated_paths: str = Form(""),
+    sso_gated_secret: str = Form(""),
+    sso_gated_secret_clear: str | None = Form(None),
     auth_mode: str = Form("sso"),
     sso_bridge: str = Form("trusted_headers"),
     login_form_url: str = Form(""),
@@ -2845,8 +2868,11 @@ def admin_apps_edit_post(
         errors.update(m2m_errs)
     gate_errs = _apply_sso_gate_config(
         app,
+        settings,
         access_mode=mode,
         sso_gated_paths_raw=sso_gated_paths,
+        sso_gated_secret=sso_gated_secret,
+        sso_gated_secret_clear=sso_gated_secret_clear == "on",
     )
     if gate_errs:
         errors.update(gate_errs)

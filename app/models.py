@@ -180,6 +180,11 @@ class App(Base):
     # require portal SSO — e.g. a showcase site's /admin — while the rest of the
     # vhost stays public). Meaningless outside access_mode=public_proxy.
     sso_gated_paths = Column(Text, nullable=True)
+    # Shared secret forwarded as X-Bastion-Secret on sso_gated_paths locations only —
+    # lets the upstream additionally verify the X-Auth-* headers came through bastion.
+    # Optional (upstream may skip the check); encrypted Fernet, same convention as
+    # crushftp_admin_password_encrypted above.
+    sso_gated_secret_encrypted = Column(Text, nullable=True)
     # Verify upstream TLS cert from bastion (robotic httpx + nginx). Off for LAN/self-signed.
     upstream_tls_verify = Column(Boolean, default=False, nullable=False)
     healthcheck_url = Column(String, nullable=True)

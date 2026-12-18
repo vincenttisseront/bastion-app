@@ -15,6 +15,7 @@ SSO, gated paths require it).
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from app.access_modes import normalize_access_mode
@@ -24,8 +25,12 @@ from app.bastion.m2m_policy import (
     normalize_bypass_paths,
     serialize_bypass_paths,
 )
+from app.secret_crypto import decrypt_secret
+from app.sso_settings import Settings
 
 MAX_GATED_PATHS = MAX_BYPASS_PATHS
+
+logger = logging.getLogger(__name__)
 
 __all__ = [
     "MAX_GATED_PATHS",
@@ -34,6 +39,7 @@ __all__ = [
     "serialize_gated_paths",
     "sso_gate_flags_for",
     "gated_paths_for_app",
+    "gated_secret_for_app",
 ]
 
 
@@ -62,3 +68,22 @@ def gated_paths_for_app(app: Any) -> list[str]:
     raw = getattr(app, "sso_gated_paths", None)
     paths, _ = normalize_gated_paths(raw)
     return paths
+
+
+def gated_secret_for_app(app: Any, settings: Settings) -> str | None:
+    """Decrypted X-Bastion-Secret for ``app``, or ``None`` (unset or undecryptable).
+
+    A decrypt failure (e.g. key rotation gap) only drops this one defense-in-depth
+    header — auth_request + the SSO gate itself still protect the path.
+    """
+    encrypted = getattr(app, "sso_gated_secret_encrypted", None) or ""
+    if not encrypted.strip():
+        return None
+    try:
+        return decrypt_secret(encrypted, settings)
+    except ValueError:
+        logger.warning(
+            "sso_gated_secret decrypt failed for app %s — omitting X-Bastion-Secret",
+            getattr(app, "slug", "?"),
+        )
+        return None

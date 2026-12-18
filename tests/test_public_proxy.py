@@ -259,6 +259,42 @@ def test_public_proxy_sso_gated_admin_path():
         assert needle in block
 
 
+def test_public_proxy_sso_gated_secret_forwarded():
+    """sso_gated_secret_encrypted → X-Bastion-Secret on gated locations only."""
+    from app.secret_crypto import encrypt_secret
+
+    settings = _settings(portal_secret_encryption_key="test-rotation-key-for-pytest-only")
+    app = App(
+        slug="ar-systems-site",
+        label="AR Systems — Vitrine",
+        upstream_url="http://10.20.0.50:8080/",
+        access_mode="public_proxy",
+        public_fqdn="www.ar-systems.fr",
+        sso_gated_paths='["/admin/"]',
+        sso_gated_secret_encrypted=encrypt_secret("s3cr3t", settings),
+    )
+    block = generate_public_proxy_server_block(app, settings)
+
+    assert 'proxy_set_header X-Bastion-Secret "s3cr3t";' in block
+    # Only inside the gated locations, never on the public location /.
+    public_section = block.split("location / {", 1)[1].split("@portal_redirect", 1)[0]
+    assert "X-Bastion-Secret" not in public_section
+
+
+def test_public_proxy_sso_gated_no_secret_no_header():
+    """No sso_gated_secret_encrypted → no X-Bastion-Secret line at all."""
+    app = App(
+        slug="ar-systems-site",
+        label="AR Systems — Vitrine",
+        upstream_url="http://10.20.0.50:8080/",
+        access_mode="public_proxy",
+        public_fqdn="www.ar-systems.fr",
+        sso_gated_paths='["/admin/"]',
+    )
+    block = generate_public_proxy_server_block(app, _settings())
+    assert "X-Bastion-Secret" not in block
+
+
 def test_public_proxy_without_gated_paths_still_auth_free():
     """No sso_gated_paths → byte-for-byte the old unauthenticated behaviour."""
     app = App(
