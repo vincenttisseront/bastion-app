@@ -82,6 +82,9 @@ services:
       vpcbr:
         aliases:
           - bastion-app-migrate
+    # One-shot job (runs once then exits) — a liveness healthcheck doesn't apply.
+    healthcheck:
+      disable: true
     restart: "no"
 
   # Optional hot store (sessions / audit / rate). Config stays on SQLite/SQLCipher.
