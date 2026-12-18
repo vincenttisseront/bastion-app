@@ -17,7 +17,7 @@ from app import re_safe
 from app.access_modes import normalize_access_mode
 from app.bastion.m2m_policy import nginx_location_specs
 from app.bastion.nginx_error_pages import error_page_lines, server_error_pages_lines
-from app.bastion.public_proxy_sso_gate import gated_paths_for_app
+from app.bastion.public_proxy_sso_gate import gated_paths_for_app, gated_secret_for_app
 from app.bastion.redirect_fqdns import active_redirect_fqdns, generate_redirect_server_block
 from app.bastion.upstream_proxy import upstream_origin
 from app.bastion.upstream_tls import (
@@ -95,14 +95,25 @@ def _gated_location_specs(paths: list[str]) -> list[tuple[str, str]]:
 
 
 def _sso_gated_locations(
-    *, specs: list[tuple[str, str]], slug: str, ssl_lines: list[str]
+    *,
+    specs: list[tuple[str, str]],
+    slug: str,
+    ssl_lines: list[str],
+    secret: str | None = None,
 ) -> list[str]:
     """auth_request-gated locations on an otherwise-public vhost.
 
     Same auth backend + cookie capture as subdomain_proxy's location /, scoped
     to the declared paths only. Identity headers are forwarded to the upstream
-    the same way (trusted-header SSO), never from raw $http_*.
+    the same way (trusted-header SSO), never from raw $http_*. ``secret``, when
+    set, is forwarded as X-Bastion-Secret so the upstream can additionally check
+    the X-Auth-* headers came through this proxy (optional on its side).
     """
+    secret_lines = (
+        [f'        proxy_set_header X-Bastion-Secret "{_nginx_escape(secret)}";']
+        if secret
+        else []
+    )
     lines: list[str] = []
     for spec, _kind in specs:
         lines.extend(
@@ -152,6 +163,7 @@ def _sso_gated_locations(
                 "        proxy_set_header X-Auth-Groups $auth_groups;",
                 "        proxy_set_header X-Auth-Source $auth_source;",
                 "        proxy_set_header X-Remote-User $bastion_remote_user;",
+                *secret_lines,
                 "    }",
                 "",
             ]
@@ -202,6 +214,9 @@ def generate_public_proxy_server_block(app: App, settings: Settings | None = Non
     upstream_is_https = origin.lower().startswith("https://")
     tls_verify = resolve_upstream_tls_verify(app)
     gated_specs = _gated_location_specs(gated_paths_for_app(app))
+    if gated_specs:
+        settings = settings or get_settings()
+    gated_secret = gated_secret_for_app(app, settings) if gated_specs else None
 
     ssl_lines: list[str] = []
     if upstream_is_https:
@@ -335,7 +350,9 @@ def generate_public_proxy_server_block(app: App, settings: Settings | None = Non
                 "    # Declared SSO-gated path(s) (sso_gated_paths) — portal auth required;",
                 "    # must come before location / (longest-prefix match already wins, but",
                 "    # these are explicit so the carve-out is easy to find in the conf).",
-                *_sso_gated_locations(specs=gated_specs, slug=slug, ssl_lines=ssl_lines),
+                *_sso_gated_locations(
+                    specs=gated_specs, slug=slug, ssl_lines=ssl_lines, secret=gated_secret
+                ),
             ]
             if gated_specs
             else []

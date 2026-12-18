@@ -51,6 +51,7 @@ class RotationReport:
     user_app_credentials: int = 0
     group_app_credentials: int = 0
     app_crushftp_admin_passwords: int = 0
+    app_sso_gated_secrets: int = 0
     realm_client_secrets: int = 0
     realm_oauth2_cookie_secrets: int = 0
     realm_admin_client_secrets: int = 0
@@ -83,7 +84,13 @@ _ENCRYPTED_COLUMNS: tuple[tuple[type, tuple[tuple[str, str], ...]], ...] = (
     (AppCredential, (("encrypted_password", "app_credentials"),)),
     (UserAppCredential, (("encrypted_password", "user_app_credentials"),)),
     (GroupAppCredential, (("encrypted_password", "group_app_credentials"),)),
-    (App, (("crushftp_admin_password_encrypted", "app_crushftp_admin_passwords"),)),
+    (
+        App,
+        (
+            ("crushftp_admin_password_encrypted", "app_crushftp_admin_passwords"),
+            ("sso_gated_secret_encrypted", "app_sso_gated_secrets"),
+        ),
+    ),
     (
         RealmConfig,
         (

@@ -183,6 +183,16 @@
             <p class="form-help">{{ _('Préfixe avec « / » final (ex.') }} <span class="mono">/admin/</span>{{ _(') pour couvrir tout le sous-chemin, ou chemin exact. Interdit :') }} <span class="mono">/</span> seul.</p>
             {% if errors.sso_gated_paths %}<div class="form-error">{{ errors.sso_gated_paths }}</div>{% endif %}
           </div>
+          <div class="form-group">
+            <label class="form-label" for="sso_gated_secret">{{ _('Secret partagé (X-Bastion-Secret)') }}</label>
+            <input type="password" id="sso_gated_secret" name="sso_gated_secret"
+                   class="form-input" value="" autocomplete="new-password"
+                   placeholder="{{ _('optionnel') }}">
+            <p class="form-help">
+              {{ _("Facultatif. Transmis en-tête X-Bastion-Secret sur les chemins ci-dessus, pour que l'application vérifie en plus que les en-têtes X-Auth-* viennent bien du bastion. Chiffré en base.") }}
+            </p>
+            {% if errors.sso_gated_secret %}<div class="form-error">{{ errors.sso_gated_secret }}</div>{% endif %}
+          </div>
         </div>
 
         <label class="form-check" id="upstream-tls-verify-wrap" hidden>
