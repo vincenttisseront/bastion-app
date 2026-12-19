@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.access_modes import app_launch_url, uses_cookie_impersonation
@@ -740,24 +740,126 @@ def app_public_link_add(
     return {"ok": True, "linked": True, "created": created}
 
 
-@router.delete("/api/apps/{app_id}/public-link")
-def app_public_link_remove(
-    app_id: int,
+# Under /api/apps/ (not /api/public-links/) so nginx keeps FastAPI JSON errors and
+# CRS off, like the add route — location / would rewrite 4xx and may block DELETE.
+@router.delete("/api/apps/public-links/{link_id}")
+def public_link_remove(
+    link_id: int,
     request: Request,
     db: Session = Depends(get_db),
     user: UserContext = Depends(require_user_enriched),
 ):
-    """Unpin a public_proxy app from Mes liens."""
+    """Remove one of the caller's Mes liens shortcuts."""
     from app.web.portal_public_links import PublicLinkError, remove_public_link
 
     try:
         removed = remove_public_link(
             db,
             keycloak_user_id=user.keycloak_user_id,
-            application_id=app_id,
+            link_id=link_id,
             actor=user.email or user.username or "user",
             ip_address=_client_ip(request),
         )
     except PublicLinkError as exc:
         return JSONResponse({"ok": False, "detail": str(exc)}, status_code=400)
     return {"ok": True, "linked": False, "removed": removed}
+
+
+_MSG_LINK_NOT_FOUND = "Lien introuvable"
+
+
+@router.post("/api/apps/public-links/{link_id}/logo", responses=RESP_404)
+async def public_link_logo_upload(
+    link_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: UserContext = Depends(require_user_enriched),
+):
+    """Set / replace a shortcut's thumbnail. PNG/JPEG/WEBP, max 512 KB."""
+    from app.web.portal_public_links import get_owned_link
+    from app.web.user_link_logos import (
+        MAX_LOGO_BYTES,
+        LogoValidationError,
+        link_logo_public_url,
+        save_link_logo,
+    )
+
+    link = get_owned_link(db, keycloak_user_id=user.keycloak_user_id, link_id=link_id)
+    if link is None:
+        return JSONResponse({"ok": False, "detail": _MSG_LINK_NOT_FOUND}, status_code=404)
+    raw = await file.read(MAX_LOGO_BYTES + 1)
+    try:
+        save_link_logo(link, raw)
+    except LogoValidationError as exc:
+        return JSONResponse({"ok": False, "detail": str(exc)}, status_code=400)
+    db.commit()
+    log_action(
+        db,
+        actor=user.email or user.username or "user",
+        action="portal.public_link_logo_updated",
+        target=(link.app.slug if link.app else str(link.application_id)),
+        details={"application_id": link.application_id, "link_id": link.id},
+        ip_address=_client_ip(request),
+    )
+    return {"ok": True, "logo_url": link_logo_public_url(link)}
+
+
+@router.delete("/api/apps/public-links/{link_id}/logo", responses=RESP_404)
+def public_link_logo_delete(
+    link_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: UserContext = Depends(require_user_enriched),
+):
+    """Drop a shortcut's thumbnail (falls back to the app's catalogue logo)."""
+    from app.web.portal_public_links import get_owned_link
+    from app.web.user_link_logos import clear_link_logo
+
+    link = get_owned_link(db, keycloak_user_id=user.keycloak_user_id, link_id=link_id)
+    if link is None:
+        return JSONResponse({"ok": False, "detail": _MSG_LINK_NOT_FOUND}, status_code=404)
+    clear_link_logo(link)
+    db.commit()
+    log_action(
+        db,
+        actor=user.email or user.username or "user",
+        action="portal.public_link_logo_removed",
+        target=(link.app.slug if link.app else str(link.application_id)),
+        details={"application_id": link.application_id, "link_id": link.id},
+        ip_address=_client_ip(request),
+    )
+    return {"ok": True}
+
+
+@router.get("/media/user-link-logos/{filename}", responses=RESP_404)
+def serve_user_link_logo(
+    filename: str,
+    db: Session = Depends(get_db),
+    user: UserContext = Depends(require_user_enriched),
+):
+    """Serve a shortcut thumbnail to its owner only (personal, unlike app logos)."""
+    from app.models import UserPublicAppLink
+    from app.web.user_link_logos import (
+        logo_filename,
+        media_type_for_filename,
+        resolve_link_logo_file,
+    )
+
+    safe = logo_filename(filename)
+    kid = (user.keycloak_user_id or "").strip()
+    if safe is None or safe != filename or not kid:
+        raise HTTPException(status_code=404, detail="Not found")
+    owned = (
+        db.query(UserPublicAppLink.id)
+        .filter_by(keycloak_user_id=kid, logo_path=safe)
+        .first()
+    )
+    path = resolve_link_logo_file(safe) if owned is not None else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(
+        path,
+        media_type=media_type_for_filename(safe),
+        headers={"Cache-Control": "private, max-age=604800"},
+    )

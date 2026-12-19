@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.access_modes import app_launch_url, normalize_access_mode
@@ -18,6 +19,7 @@ from app.portal_settings_service import ensure_portal_settings
 from app.setup_wizard_service import get_effective_portal_domain
 from app.sso_settings import Settings
 from app.web.app_logos import logo_public_url
+from app.web.user_link_logos import clear_link_logo, link_logo_public_url
 
 
 class PublicLinkError(RuntimeError):
@@ -63,24 +65,41 @@ def list_eligible_public_proxy_apps(db: Session, settings: Settings) -> list[App
 
 
 def list_linked_app_ids(db: Session, keycloak_user_id: str | None) -> list[int]:
-    """Return pinned public-proxy application ids, oldest pin first."""
-    return [app_id for app_id, _path in list_linked_links(db, keycloak_user_id)]
+    """Return distinct pinned public-proxy application ids, oldest pin first."""
+    return list(
+        dict.fromkeys(
+            int(link.application_id) for link in list_linked_links(db, keycloak_user_id)
+        )
+    )
 
 
 def list_linked_links(
     db: Session, keycloak_user_id: str | None
-) -> list[tuple[int, str | None]]:
-    """Return ``(application_id, path)`` pins, oldest first."""
+) -> list[UserPublicAppLink]:
+    """Return the user's pins (several per app possible, one per path), oldest first."""
     kid = (keycloak_user_id or "").strip()
     if not kid:
         return []
-    rows = (
-        db.query(UserPublicAppLink.application_id, UserPublicAppLink.path)
+    return (
+        db.query(UserPublicAppLink)
         .filter(UserPublicAppLink.keycloak_user_id == kid)
         .order_by(UserPublicAppLink.created_at.asc(), UserPublicAppLink.id.asc())
         .all()
     )
-    return [(int(r[0]), r[1]) for r in rows]
+
+
+def get_owned_link(
+    db: Session, *, keycloak_user_id: str | None, link_id: int
+) -> UserPublicAppLink | None:
+    """Return the pin only if it belongs to ``keycloak_user_id``."""
+    kid = (keycloak_user_id or "").strip()
+    if not kid:
+        return None
+    return (
+        db.query(UserPublicAppLink)
+        .filter_by(id=link_id, keycloak_user_id=kid)
+        .first()
+    )
 
 
 def linked_app_url(app: App, path: str | None) -> str:
@@ -93,18 +112,26 @@ def linked_app_url(app: App, path: str | None) -> str:
 
 
 def serialize_public_link_tile(
-    app: App, *, is_linked: bool, path: str | None = None
+    app: App,
+    *,
+    is_linked: bool,
+    path: str | None = None,
+    link_id: int | None = None,
+    link: UserPublicAppLink | None = None,
 ) -> dict:
     fqdn = (app.public_fqdn or "").strip()
+    custom_logo = link_logo_public_url(link) if link is not None and link.logo_path else None
     return {
         "id": app.id,
+        "link_id": link_id,
         "slug": app.slug,
         "label": app.label,
         "description": app.description or "",
         "public_fqdn": fqdn,
         "path": (path or "").strip(),
         "launch_url": linked_app_url(app, path),
-        "logo_url": logo_public_url(app),
+        "logo_url": custom_logo or logo_public_url(app),
+        "has_custom_logo": custom_logo is not None,
         "is_linked": is_linked,
     }
 
@@ -117,21 +144,22 @@ def profile_public_link_tiles(
 ) -> tuple[list[dict], list[dict]]:
     """Return ``(linked_tiles, available_tiles)`` for Mon profil → Mes liens."""
     eligible = list_eligible_public_proxy_apps(db, settings)
-    links = list_linked_links(db, keycloak_user_id)
-    linked_set = {app_id for app_id, _path in links}
     by_id = {app.id: app for app in eligible}
 
     linked: list[dict] = []
-    for app_id, path in links:
-        app = by_id.get(app_id)
+    for link in list_linked_links(db, keycloak_user_id):
+        app = by_id.get(link.application_id)
         if app is None:
             continue
-        linked.append(serialize_public_link_tile(app, is_linked=True, path=path))
+        linked.append(
+            serialize_public_link_tile(
+                app, is_linked=True, path=link.path, link_id=link.id, link=link
+            )
+        )
 
+    # Already-pinned apps stay listed: they can be pinned again on another path.
     available: list[dict] = [
-        serialize_public_link_tile(app, is_linked=False)
-        for app in eligible
-        if app.id not in linked_set
+        serialize_public_link_tile(app, is_linked=False) for app in eligible
     ]
     return linked, available
 
@@ -149,11 +177,12 @@ def _require_eligible_app(
     return app
 
 
-def _normalize_link_path(path: str | None) -> str | None:
-    """Return a validated sub-path (e.g. ``/admin/``) or None for the site root."""
+def _normalize_link_path(path: str | None) -> str:
+    """Return a validated sub-path (e.g. ``/admin/``) or ``""`` for the site root."""
     raw = (path or "").strip()
     if not raw:
-        return None
+        # "" not None: NULLs never collide in the (user, app, path) unique index.
+        return ""
     normalized = validate_bypass_path(raw)
     if normalized is None:
         raise PublicLinkError(
@@ -181,7 +210,15 @@ def add_public_link(
 
     existing = (
         db.query(UserPublicAppLink)
-        .filter_by(keycloak_user_id=kid, application_id=application_id)
+        .filter(
+            UserPublicAppLink.keycloak_user_id == kid,
+            UserPublicAppLink.application_id == application_id,
+        )
+        .filter(
+            or_(UserPublicAppLink.path.is_(None), UserPublicAppLink.path == "")
+            if not normalized_path
+            else UserPublicAppLink.path == normalized_path
+        )
         .first()
     )
     if existing is not None:
@@ -201,7 +238,7 @@ def add_public_link(
         actor=actor,
         action="portal.public_link_add",
         target=app.slug,
-        details={"application_id": application_id},
+        details={"application_id": application_id, "path": normalized_path},
         ip_address=ip_address,
     )
     return True
@@ -211,25 +248,25 @@ def remove_public_link(
     db: Session,
     *,
     keycloak_user_id: str | None,
-    application_id: int,
+    link_id: int,
     actor: str,
     ip_address: str | None = None,
 ) -> bool:
-    """Unpin a public_proxy link. Returns True if a row was deleted.
+    """Unpin one of the caller's links. Returns True if a row was deleted.
 
-    Stale pins (app disabled / left managed set) can still be removed.
+    Another user's link is treated as absent. Stale pins (app disabled / left
+    managed set) can still be removed.
     """
     kid = (keycloak_user_id or "").strip()
     if not kid:
         raise PublicLinkError("Identité utilisateur requise pour Mes liens")
-    app = db.query(App).filter_by(id=application_id).first()
-    row = (
-        db.query(UserPublicAppLink)
-        .filter_by(keycloak_user_id=kid, application_id=application_id)
-        .first()
-    )
+    row = get_owned_link(db, keycloak_user_id=kid, link_id=link_id)
     if row is None:
         return False
+    application_id = row.application_id
+    path = row.path or ""
+    app = db.query(App).filter_by(id=application_id).first()
+    clear_link_logo(row)
     db.delete(row)
     db.commit()
     log_action(
@@ -237,7 +274,7 @@ def remove_public_link(
         actor=actor,
         action="portal.public_link_remove",
         target=(app.slug if app else str(application_id)),
-        details={"application_id": application_id},
+        details={"application_id": application_id, "link_id": link_id, "path": path},
         ip_address=ip_address,
     )
     return True

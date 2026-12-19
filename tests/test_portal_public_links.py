@@ -119,6 +119,8 @@ def test_add_remove_public_link(db_session):
         actor="alice@example.com",
     )
     assert list_linked_app_ids(db_session, "kc-alice") == [app.id]
+    link = db_session.query(UserPublicAppLink).one()
+    assert link.path == ""
     assert (
         add_public_link(
             db_session,
@@ -132,7 +134,7 @@ def test_add_remove_public_link(db_session):
     assert remove_public_link(
         db_session,
         keycloak_user_id="kc-alice",
-        application_id=app.id,
+        link_id=link.id,
         actor="alice@example.com",
     )
     assert list_linked_app_ids(db_session, "kc-alice") == []
@@ -177,8 +179,11 @@ def test_profile_tiles_split_linked_and_available(db_session):
     )
     assert [t["slug"] for t in linked] == ["zabbix"]
     assert linked[0]["launch_url"].startswith("https://zabbix.example.org")
-    assert [t["slug"] for t in available] == ["grafana"]
-    assert available[0]["id"] == grafana.id
+    assert linked[0]["link_id"] is not None
+    # Pinned apps stay available so they can be pinned again on another path.
+    assert sorted(t["slug"] for t in available) == ["grafana", "zabbix"]
+    assert {t["id"] for t in available} == {grafana.id, zabbix.id}
+    assert all(t["link_id"] is None for t in available)
 
 
 def test_add_public_link_with_path(db_session):
@@ -224,3 +229,106 @@ def test_audit_catalog_has_public_link_events():
     removed = resolve_event(action="portal.public_link_remove")
     assert added.code == "BST-ADM-0009"
     assert removed.code == "BST-ADM-0010"
+
+
+def _add(db_session, settings, app, *, user="kc-alice", path=None) -> bool:
+    return add_public_link(
+        db_session,
+        settings,
+        keycloak_user_id=user,
+        application_id=app.id,
+        actor=f"{user}@example.com",
+        path=path,
+    )
+
+
+def test_multiple_pins_same_app_distinct_paths(db_session):
+    _seed_portal_domain(db_session)
+    settings = _settings()
+    app = _make_public_proxy(db_session, slug="www", fqdn="www.example.org")
+
+    assert _add(db_session, settings, app)
+    assert _add(db_session, settings, app, path="/admin/")
+
+    linked, available = profile_public_link_tiles(
+        db_session, settings, keycloak_user_id="kc-alice"
+    )
+    assert [t["path"] for t in linked] == ["", "/admin/"]
+    assert linked[0]["launch_url"].startswith("https://www.example.org")
+    assert linked[1]["launch_url"] == "https://www.example.org/admin/"
+    assert len({t["link_id"] for t in linked}) == 2
+    assert [t["slug"] for t in available] == ["www"]
+    assert list_linked_app_ids(db_session, "kc-alice") == [app.id]
+
+
+def test_duplicate_exact_pin_returns_false(db_session):
+    _seed_portal_domain(db_session)
+    settings = _settings()
+    app = _make_public_proxy(db_session, slug="www", fqdn="www.example.org")
+
+    assert _add(db_session, settings, app, path="/admin/")
+    assert _add(db_session, settings, app, path="/admin/") is False
+    assert _add(db_session, settings, app)
+    assert _add(db_session, settings, app, path="  ") is False
+    assert db_session.query(UserPublicAppLink).count() == 2
+
+
+def test_duplicate_root_pin_detected_on_legacy_null_path(db_session):
+    _seed_portal_domain(db_session)
+    settings = _settings()
+    app = _make_public_proxy(db_session, slug="www", fqdn="www.example.org")
+    db_session.add(
+        UserPublicAppLink(keycloak_user_id="kc-alice", application_id=app.id, path=None)
+    )
+    db_session.commit()
+
+    assert _add(db_session, settings, app) is False
+
+
+def test_remove_one_pin_keeps_the_other(db_session):
+    _seed_portal_domain(db_session)
+    settings = _settings()
+    app = _make_public_proxy(db_session, slug="www", fqdn="www.example.org")
+    _add(db_session, settings, app)
+    _add(db_session, settings, app, path="/admin/")
+    root, admin = (
+        db_session.query(UserPublicAppLink).order_by(UserPublicAppLink.id).all()
+    )
+
+    assert remove_public_link(
+        db_session,
+        keycloak_user_id="kc-alice",
+        link_id=root.id,
+        actor="alice@example.com",
+    )
+    linked, _available = profile_public_link_tiles(
+        db_session, settings, keycloak_user_id="kc-alice"
+    )
+    assert [t["link_id"] for t in linked] == [admin.id]
+    assert linked[0]["path"] == "/admin/"
+
+
+def test_cannot_remove_another_users_link(db_session):
+    _seed_portal_domain(db_session)
+    settings = _settings()
+    app = _make_public_proxy(db_session, slug="www", fqdn="www.example.org")
+    _add(db_session, settings, app, user="kc-alice")
+    link = db_session.query(UserPublicAppLink).one()
+
+    assert (
+        remove_public_link(
+            db_session,
+            keycloak_user_id="kc-bob",
+            link_id=link.id,
+            actor="bob@example.com",
+        )
+        is False
+    )
+    assert db_session.query(UserPublicAppLink).count() == 1
+
+
+def test_audit_catalog_has_public_link_logo_events():
+    from app.audit.event_catalog import resolve_event
+
+    assert resolve_event(action="portal.public_link_logo_updated").code == "BST-ADM-0011"
+    assert resolve_event(action="portal.public_link_logo_removed").code == "BST-ADM-0012"

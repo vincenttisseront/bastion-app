@@ -582,13 +582,18 @@ class UserPublicAppLink(Base):
     )
     created_at = Column(UTCDateTime, default=utcnow, nullable=False)
     # Optional sub-path shortcut on the app's public FQDN (e.g. "/admin/" for a
-    # showcase site's back-office). None/empty pins the site root.
-    path = Column(Text, nullable=True)
+    # showcase site's back-office). Root pins store "" rather than NULL: NULLs
+    # never collide in a unique index, so NULL would allow duplicate root pins.
+    path = Column(Text, nullable=True, default="")
+    # Optional per-shortcut thumbnail (filename under uploads/user-link-logos/);
+    # falls back to the app's catalogue logo when unset.
+    logo_path = Column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint(
             "keycloak_user_id",
             "application_id",
+            "path",
             name="uq_user_public_app_link",
         ),
     )

@@ -140,20 +140,42 @@
           <h3 class="portal-links-subtitle">{{ _('Mes raccourcis') }}</h3>
           {% if linked_public_apps %}
           <div class="portal-apps-preview" aria-label="{{ _('Liens épinglés') }}" data-public-links-linked>
-            {% for app in linked_public_apps %}
-            <div class="portal-apps-preview-item portal-links-row" data-public-link-row data-app-id="{{ app.id }}">
-              <a class="portal-links-open" href="{{ app.launch_url }}" target="_blank" rel="noopener noreferrer" title="{{ app.public_fqdn }}{{ app.path }}">
-                <span class="portal-apps-preview-tile">{{ app_preview_icon(app) }}</span>
+            {% for link in linked_public_apps %}
+            <div class="portal-apps-preview-item portal-links-row" data-public-link-row data-link-id="{{ link.link_id }}">
+              <a class="portal-links-open" href="{{ link.launch_url }}" target="_blank" rel="noopener noreferrer" title="{{ link.public_fqdn }}{{ link.path }}">
+                <span class="portal-apps-preview-tile">{{ app_preview_icon(link) }}</span>
                 <span class="portal-links-meta">
-                  <span class="portal-apps-preview-label truncate">{{ app.label }}</span>
-                  <span class="portal-links-fqdn mono truncate">{{ app.public_fqdn }}{{ app.path }}</span>
+                  <span class="portal-apps-preview-label truncate">{{ link.label }}</span>
+                  <span class="portal-links-fqdn mono truncate">{{ link.public_fqdn }}{{ link.path }}</span>
                 </span>
               </a>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                hidden
+                data-public-link-logo-input
+                data-link-id="{{ link.link_id }}"
+              >
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                data-public-link-logo-pick
+                data-link-id="{{ link.link_id }}"
+                title="{{ _('PNG / JPEG / WEBP — max 512 Ko, redimensionné à 128×128') }}"
+              >{{ _('Changer la vignette') if link.has_custom_logo else _('Vignette') }}</button>
+              {% if link.has_custom_logo %}
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                data-public-link-logo-clear
+                data-link-id="{{ link.link_id }}"
+              >{{ _('Retirer la vignette') }}</button>
+              {% endif %}
               <button
                 type="button"
                 class="btn btn-ghost btn-sm"
                 data-public-link-toggle
-                data-app-id="{{ app.id }}"
+                data-link-id="{{ link.link_id }}"
                 data-linked="1"
               >{{ _('Retirer') }}</button>
             </div>
@@ -198,13 +220,7 @@
             {% endfor %}
           </div>
           {% else %}
-          <p class="text-2">
-            {% if linked_public_apps %}
-              {{ _('Tous les services disponibles sont déjà dans vos raccourcis.') }}
-            {% else %}
-              {{ _('Aucun proxy public sur un domaine géré pour le moment.') }}
-            {% endif %}
-          </p>
+          <p class="text-2">{{ _('Aucun proxy public sur un domaine géré pour le moment.') }}</p>
           {% endif %}
         </div>
       </section>
@@ -574,24 +590,34 @@
     var btn = e.target && e.target.closest ? e.target.closest('[data-public-link-toggle]') : null;
     if (!btn) return;
     e.preventDefault();
-    var appId = btn.getAttribute('data-app-id');
     var linked = btn.getAttribute('data-linked') === '1';
-    if (!appId) return;
-    var url = '/api/apps/' + encodeURIComponent(appId) + '/public-link';
-    if (!linked) {
+    var url;
+    if (linked) {
+      var linkId = btn.getAttribute('data-link-id');
+      if (!linkId) return;
+      url = '/api/apps/public-links/' + encodeURIComponent(linkId);
+    } else {
+      var appId = btn.getAttribute('data-app-id');
+      if (!appId) return;
+      url = '/api/apps/' + encodeURIComponent(appId) + '/public-link';
       var pathInput = document.querySelector('[data-public-link-path][data-app-id="' + appId + '"]');
       var path = pathInput ? pathInput.value.trim() : '';
       if (path) url += '?path=' + encodeURIComponent(path);
     }
+    publicLinkRequest(btn, url, linked ? 'DELETE' : 'POST');
+  });
+
+  function publicLinkRequest(btn, url, method, body) {
     btn.disabled = true;
     fetch(url, {
-      method: linked ? 'DELETE' : 'POST',
+      method: method,
       headers: {
         'X-CSRF-Token': csrfToken(),
         Accept: 'application/json',
       },
+      body: body,
     })
-      .then(function (r) { return r.json().then(function (body) { return { ok: r.ok, body: body }; }); })
+      .then(function (r) { return r.json().then(function (data) { return { ok: r.ok, body: data }; }); })
       .then(function (res) {
         if (!res.ok || !res.body || !res.body.ok) {
           if (res.body && res.body.detail) window.alert(res.body.detail);
@@ -602,6 +628,38 @@
         window.location.reload();
       })
       .catch(function () { btn.disabled = false; });
+  }
+
+  function publicLinkLogoUrl(linkId) {
+    return '/api/apps/public-links/' + encodeURIComponent(linkId) + '/logo';
+  }
+
+  document.addEventListener('click', function (e) {
+    var pick = e.target && e.target.closest ? e.target.closest('[data-public-link-logo-pick]') : null;
+    if (pick) {
+      e.preventDefault();
+      var input = document.querySelector('[data-public-link-logo-input][data-link-id="' + pick.getAttribute('data-link-id') + '"]');
+      if (input) input.click();
+      return;
+    }
+    var clear = e.target && e.target.closest ? e.target.closest('[data-public-link-logo-clear]') : null;
+    if (clear) {
+      e.preventDefault();
+      publicLinkRequest(clear, publicLinkLogoUrl(clear.getAttribute('data-link-id')), 'DELETE');
+    }
+  });
+
+  document.addEventListener('change', function (e) {
+    var input = e.target;
+    if (!input || !input.matches || !input.matches('[data-public-link-logo-input]')) return;
+    if (!input.files || !input.files.length) return;
+    var linkId = input.getAttribute('data-link-id');
+    var pick = document.querySelector('[data-public-link-logo-pick][data-link-id="' + linkId + '"]');
+    var form = new FormData();
+    form.append('file', input.files[0]);
+    // No explicit Content-Type: the browser must set the multipart boundary.
+    publicLinkRequest(pick || input, publicLinkLogoUrl(linkId), 'POST', form);
+    input.value = '';
   });
 })();
 </script>
