@@ -148,3 +148,64 @@ def test_alembic_drops_legacy_realm_columns(tmp_path, monkeypatch):
     )
     conn.commit()
     conn.close()
+
+
+def test_alembic_public_link_multi_path_unique(tmp_path, monkeypatch):
+    db_path = tmp_path / "portal.db"
+    conn = sqlite3.connect(db_path)
+    conn.execute("CREATE TABLE apps (id INTEGER PRIMARY KEY)")
+    conn.execute(
+        """
+        CREATE TABLE user_public_app_links (
+            id INTEGER PRIMARY KEY,
+            keycloak_user_id VARCHAR NOT NULL,
+            application_id INTEGER NOT NULL REFERENCES apps (id) ON DELETE CASCADE,
+            created_at DATETIME NOT NULL,
+            path TEXT,
+            CONSTRAINT uq_user_public_app_link UNIQUE (keycloak_user_id, application_id)
+        )
+        """
+    )
+    conn.execute("INSERT INTO apps (id) VALUES (1)")
+    conn.execute(
+        "INSERT INTO user_public_app_links (keycloak_user_id, application_id, created_at, path)"
+        " VALUES ('kc-a', 1, '2026-01-01', NULL)"
+    )
+    conn.commit()
+    conn.close()
+    db_url = f"sqlite:///{db_path.as_posix()}"
+    monkeypatch.setenv("DATABASE_URL", db_url)
+
+    from app.sso_settings import get_settings
+
+    get_settings.cache_clear()
+    cfg = Config("alembic.ini")
+    cfg.set_main_option("sqlalchemy.url", db_url)
+    command.stamp(cfg, "109_public_proxy_sso_gated_secret")
+    command.upgrade(cfg, "110_user_public_app_link_multi_logo")
+
+    conn = sqlite3.connect(db_path)
+    cols = {row[1] for row in conn.execute("PRAGMA table_info(user_public_app_links)")}
+    assert "logo_path" in cols
+    assert conn.execute("SELECT path FROM user_public_app_links").fetchall() == [("",)]
+    conn.execute(
+        "INSERT INTO user_public_app_links (keycloak_user_id, application_id, created_at, path)"
+        " VALUES ('kc-a', 1, '2026-01-02', '/admin/')"
+    )
+    try:
+        conn.execute(
+            "INSERT INTO user_public_app_links (keycloak_user_id, application_id, created_at, path)"
+            " VALUES ('kc-a', 1, '2026-01-03', '')"
+        )
+    except sqlite3.IntegrityError:
+        pass
+    else:
+        raise AssertionError("duplicate root pin must be rejected")
+    conn.commit()
+    conn.close()
+
+    command.downgrade(cfg, "109_public_proxy_sso_gated_secret")
+    conn = sqlite3.connect(db_path)
+    rows = conn.execute("SELECT application_id, path FROM user_public_app_links").fetchall()
+    assert rows == [(1, None)]
+    conn.close()
