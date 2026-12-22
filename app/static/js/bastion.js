@@ -623,6 +623,8 @@ function initAccessModeForm() {
     if (m2mWrap) m2mWrap.hidden = !showEas;
     var ssoGateWrap = document.getElementById('sso-gate-wrap');
     if (ssoGateWrap) ssoGateWrap.hidden = mode !== 'public_proxy';
+    var ipWrap = document.getElementById('ip-filter-wrap');
+    if (ipWrap) ipWrap.hidden = mode !== 'subdomain_proxy' && mode !== 'public_proxy';
     var tlsWrap = document.getElementById('upstream-tls-verify-wrap');
     var tlsHelp = document.getElementById('upstream-tls-verify-help');
     var showTls = mode !== 'sso_gate';

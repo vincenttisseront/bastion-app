@@ -13,6 +13,7 @@ from sqlalchemy import (
     Index,
     Integer,
     String,
+    Table,
     Text,
     UniqueConstraint,
 )
@@ -180,6 +181,9 @@ class App(Base):
     # require portal SSO — e.g. a showcase site's /admin — while the rest of the
     # vhost stays public). Meaningless outside access_mode=public_proxy.
     sso_gated_paths = Column(Text, nullable=True)
+    # Source-IP allowlist local to this app (one "IP/CIDR  # comment" per line),
+    # added to the assigned IpGroup entries. Both empty = not filtered.
+    ip_allowlist = Column(Text, nullable=True)
     # Shared secret forwarded as X-Bastion-Secret on sso_gated_paths locations only —
     # lets the upstream additionally verify the X-Auth-* headers came through bastion.
     # Optional (upstream may skip the check); encrypted Fernet, same convention as
@@ -207,6 +211,42 @@ class App(Base):
         cascade=_REL_ALL_DELETE_ORPHAN,
         foreign_keys="AppCredential.app_slug",
     )
+    ip_groups = relationship(
+        "IpGroup", secondary="app_ip_groups", back_populates="apps"
+    )
+
+
+app_ip_groups = Table(
+    "app_ip_groups",
+    Base.metadata,
+    Column(
+        "application_id",
+        Integer,
+        ForeignKey("apps.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column(
+        "ip_group_id",
+        Integer,
+        ForeignKey("ip_groups.id", ondelete="RESTRICT"),
+        primary_key=True,
+    ),
+)
+
+
+class IpGroup(Base):
+    """Named set of source IPs/CIDRs, assignable to several applications."""
+
+    __tablename__ = "ip_groups"
+
+    id = Column(Integer, primary_key=True)
+    name = Column(String(64), unique=True, nullable=False)
+    description = Column(String(200), nullable=True)
+    entries = Column(Text, nullable=False)  # one "IP/CIDR  # comment" per line
+    created_at = Column(UTCDateTime, default=utcnow)
+    updated_at = Column(UTCDateTime, default=utcnow, onupdate=utcnow)
+
+    apps = relationship("App", secondary="app_ip_groups", back_populates="ip_groups")
 
 
 class RBACGroup(Base):

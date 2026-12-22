@@ -263,6 +263,8 @@
           </div>
         </div>
 
+        {% include "admin/apps/_ip_filter_section.html" with context %}
+
         <label class="form-check" id="upstream-tls-verify-wrap" {% if app.access_mode == 'sso_gate' %}hidden{% endif %}>
           <input type="checkbox" name="upstream_tls_verify" id="upstream_tls_verify"{% if app.upstream_tls_verify %} checked{% endif %}>
           {{ _('Vérifier le certificat TLS de l’upstream (depuis le bastion)') }}
