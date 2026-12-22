@@ -25,6 +25,7 @@ from app.bastion.upstream_tls import (
     nginx_proxy_ssl_verify_directive,
     resolve_upstream_tls_verify,
 )
+from app.ip_access import nginx_ip_filter_lines
 from app.models import App
 from app.sso_settings import Settings
 
@@ -680,7 +681,10 @@ def generate_subdomain_server_block(app: App, settings: Settings) -> str:
         *proxy_auth_header_lines,
     ]
 
+    ip_http_lines, ip_server_lines = nginx_ip_filter_lines(app)
+
     lines = [
+        *ip_http_lines,
         *(upstream_block or []),
         f"# [{slug}] subdomain_proxy — {fqdn} (generated from App DB)",
         "server {",
@@ -722,6 +726,7 @@ def generate_subdomain_server_block(app: App, settings: Settings) -> str:
         "",
         "    include /etc/nginx/snippets/subdomain_auth_common.conf;",
         "",
+        *ip_server_lines,
         *server_error_pages_lines(),
         "",
         "    # Cookie hop — exact = beats any location ~ /\\. deny; never internal;",

@@ -64,6 +64,11 @@ from app.bastion.public_proxy_sso_gate import (
     normalize_gated_paths,
     sso_gate_flags_for,
 )
+from app.ip_access import (
+    entry_networks,
+    list_ip_groups,
+    resolve_app_ip_filter,
+)
 from app.bastion.pending_host_service import (
     approve_pending_host,
     hostname_is_managed,
@@ -395,6 +400,29 @@ def _apply_sso_gate_config(
         except ValueError as exc:
             return {"sso_gated_secret": str(exc) or "Chiffrement du secret impossible"}
     return {}
+
+
+def _ip_filter_ctx(
+    request: Request,
+    db: Session,
+    *,
+    text: str = "",
+    selected: list[int] | None = None,
+) -> dict:
+    """Template context of the « source IP » section (create + edit)."""
+    return {
+        "ip_groups": list_ip_groups(db),
+        "ip_allowlist_text": text or "",
+        "ip_selected_group_ids": set(selected or []),
+        "client_ip": client_ip_from_request(request),
+    }
+
+
+def _ip_filter_audit(app: App) -> dict:
+    return {
+        "ip_groups": [group.name for group in app.ip_groups],
+        "ip_allowlist": entry_networks(app.ip_allowlist),
+    }
 
 
 def _apply_crushftp_admin_config(
@@ -2547,6 +2575,7 @@ def admin_apps_create(
                 **_auth_form_values(),
             },
             errors={},
+            **_ip_filter_ctx(request, db),
             **_public_fqdn_form_ctx(request, db, settings, preselect_default=True),
         ),
     )
@@ -2570,6 +2599,8 @@ def admin_apps_create_post(
     m2m_bypass_long_timeout: str | None = Form(None),
     sso_gated_paths: str = Form(""),
     sso_gated_secret: str = Form(""),
+    ip_group_ids: list[int] = Form([]),
+    ip_allowlist: str = Form(""),
     auth_mode: str = Form("sso"),
     sso_bridge: str = Form("trusted_headers"),
     login_form_url: str = Form(""),
@@ -2641,6 +2672,10 @@ def admin_apps_create_post(
         errors["description"] = f"La description ne doit pas dépasser {_DESC_MAX} caractères."
     if db.query(App).filter_by(slug=slug).first():
         errors["slug"] = f"Le slug « {slug} » existe déjà."
+    ip_local, ip_groups, ip_errors = resolve_app_ip_filter(
+        db, access_mode=mode, group_ids=ip_group_ids, raw_entries=ip_allowlist
+    )
+    errors.update(ip_errors)
     if errors:
         return render(
             "admin/apps/create.html",
@@ -2649,6 +2684,9 @@ def admin_apps_create_post(
                 settings,
                 form_values=form_values,
                 errors=errors,
+                **_ip_filter_ctx(
+                    request, db, text=ip_allowlist, selected=ip_group_ids
+                ),
                 **_public_fqdn_form_ctx(
                     request, db, settings, host=public_fqdn, domain=public_domain
                 ),
@@ -2694,6 +2732,8 @@ def admin_apps_create_post(
         login_extra_fields=login_extra_fields,
         credential_mode="shared",
     )
+    app.ip_allowlist = ip_local
+    app.ip_groups = ip_groups
     db.add(app)
     db.commit()
     _warn_if_fqdn_cookie_domain_incompatible(
@@ -2703,7 +2743,13 @@ def admin_apps_create_post(
         app_slug=slug,
     )
     export_app_catalogue_files(db, settings)
-    log_action(db, actor=user.email, action="app.created", target=slug)
+    log_action(
+        db,
+        actor=user.email,
+        action="app.created",
+        target=slug,
+        details=_ip_filter_audit(app),
+    )
     response = RedirectResponse(url=f"/admin/apps/{slug}/edit", status_code=302)
     flash_redirect(
         response,
@@ -2746,6 +2792,12 @@ def admin_apps_edit(
             rbac_grant_count=rbac_grant_count,
             provisioning_driver_labels=PROVISIONING_DRIVER_LABELS,
             redirect_fqdns_text=redirect_fqdns_text(app),
+            **_ip_filter_ctx(
+                request,
+                db,
+                text=app.ip_allowlist or "",
+                selected=[group.id for group in app.ip_groups],
+            ),
             **_public_fqdn_form_ctx(request, db, settings, fqdn=app.public_fqdn),
         ),
     )
@@ -2797,6 +2849,8 @@ def admin_apps_edit_post(
     sso_gated_paths: str = Form(""),
     sso_gated_secret: str = Form(""),
     sso_gated_secret_clear: str | None = Form(None),
+    ip_group_ids: list[int] = Form([]),
+    ip_allowlist: str = Form(""),
     auth_mode: str = Form("sso"),
     sso_bridge: str = Form("trusted_headers"),
     login_form_url: str = Form(""),
@@ -2838,11 +2892,18 @@ def admin_apps_edit_post(
         request, db, settings, host=public_fqdn, domain=public_domain
     )
     fqdn_form_ctx["redirect_fqdns_text"] = redirect_fqdns
+    fqdn_form_ctx.update(
+        _ip_filter_ctx(request, db, text=ip_allowlist, selected=ip_group_ids)
+    )
+    ip_local, ip_groups, ip_errors = resolve_app_ip_filter(
+        db, access_mode=mode, group_ids=ip_group_ids, raw_entries=ip_allowlist
+    )
     redirect_hosts, redirect_err = _resolve_redirect_fqdns(
         db, settings, app, mode=mode, fqdn=fqdn, raw=redirect_fqdns
     )
     if redirect_err:
         errors["redirect_fqdns"] = redirect_err
+    errors.update(ip_errors)
     errors.update(
         _validate_auth_fields(
             mode,
@@ -2973,6 +3034,8 @@ def admin_apps_edit_post(
     app.upstream_tls_verify = upstream_tls_verify == "on" and mode != "sso_gate"
     app.provisioning_driver = normalize_provisioning_driver(provisioning_driver)
     # M2M already applied above when validation passed
+    app.ip_allowlist = ip_local
+    app.ip_groups = ip_groups
     _apply_auth_config(
         app,
         auth_mode=auth_mode,
@@ -3008,6 +3071,7 @@ def admin_apps_edit_post(
             "access_mode": mode,
             "public_fqdn": fqdn,
             "redirect_fqdns": redirect_hosts,
+            **_ip_filter_audit(app),
             "host_apply_requested": bool(apply_req.get("ok")),
         },
     )

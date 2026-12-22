@@ -1,0 +1,29 @@
+<div id="ip-filter-wrap" {% if selected_mode | default('sso_gate') not in ['subdomain_proxy', 'public_proxy'] %}hidden{% endif %}>
+  <h4 class="form-section-title" style="margin-top:var(--sp-4);font-size:1rem;">{{ _('Filtrage par IP source') }}</h4>
+  <p class="form-help">
+    {{ _('Sans groupe ni adresse, l’application reste accessible depuis toute IP. Sinon, seules les sources ci-dessous y accèdent (403 pour les autres), y compris les chemins sans SSO, ActiveSync et les administrateurs.') }}
+  </p>
+  <div class="form-group">
+    <span class="form-label">{{ _('Groupes d’IP') }}</span>
+    {% for group in ip_groups %}
+    <label class="form-check">
+      <input type="checkbox" name="ip_group_ids" value="{{ group.id }}"{% if group.id in ip_selected_group_ids %} checked{% endif %}>
+      {{ group.name }}{% if group.description %} <span class="form-hint">— {{ group.description }}</span>{% endif %}
+    </label>
+    {% else %}
+    <p class="form-help">{{ _('Aucun groupe défini.') }}</p>
+    {% endfor %}
+    <p class="form-help"><a href="/admin/ip-groups">{{ _('Gérer les groupes d’IP') }}</a></p>
+    {% if errors.ip_groups %}<div class="form-error">{{ errors.ip_groups }}</div>{% endif %}
+  </div>
+  <div class="form-group">
+    <label class="form-label" for="ip_allowlist">{{ _('Adresses propres à cette application (une par ligne)') }}</label>
+    <textarea id="ip_allowlist" name="ip_allowlist" class="form-input mono{% if errors.ip_allowlist %} is-invalid{% endif %}" rows="3"
+      placeholder="203.0.113.10  # {{ _('bureau') }}&#10;198.51.100.0/24" spellcheck="false">{{ ip_allowlist_text }}</textarea>
+    <p class="form-help">
+      {{ _('Adresse IP ou réseau CIDR, IPv4 ou IPv6 ; « # » introduit un commentaire.') }}
+      {% if client_ip %}{{ _('Votre IP actuelle :') }} <span class="mono">{{ client_ip }}</span>{% endif %}
+    </p>
+    {% if errors.ip_allowlist %}<div class="form-error">{{ errors.ip_allowlist }}</div>{% endif %}
+  </div>
+</div>

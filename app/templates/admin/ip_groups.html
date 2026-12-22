@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}{{ _('Groupes d’IP') }}{% endblock %}
+{% block breadcrumb %}Admin / {{ _('Groupes d’IP') }}{% endblock %}
+
+{% block content %}
+<div class="page" id="ip-groups-page">
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ _('Groupes d’IP') }}</h1>
+      <p class="page-sub">
+        {{ _('Ensembles d’adresses sources réutilisables, à affecter aux applications publiées pour en restreindre l’accès.') }}
+      </p>
+    </div>
+  </div>
+
+  <div class="card mb-4">
+    <div class="card-header">
+      <span class="card-title">{{ _('Groupes') }}</span>
+    </div>
+    <div class="card-body card-flush">
+      {% if groups %}
+      <div class="table-wrap">
+        <table class="data-table" id="ip-groups-table">
+          <thead>
+            <tr>
+              <th>{{ _('Nom') }}</th>
+              <th>{{ _('Adresses') }}</th>
+              <th>{{ _('Applications') }}</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for g in groups %}
+            {% set nets = networks[g.id] %}
+            <tr data-ip-group="{{ g.name }}">
+              <td>
+                {{ g.name }}
+                {% if g.description %}<div class="form-hint">{{ g.description }}</div>{% endif %}
+              </td>
+              <td class="mono">
+                {{ nets[:4] | join(', ') }}{% if nets | length > 4 %} <span class="form-hint">+{{ nets | length - 4 }}</span>{% endif %}
+              </td>
+              <td>
+                {% for a in g.apps %}<a href="/admin/apps/{{ a.slug }}/edit">{{ a.label }}</a>{% if not loop.last %}, {% endif %}{% else %}<span class="form-hint">{{ _('aucune') }}</span>{% endfor %}
+              </td>
+              <td>
+                <details>
+                  <summary class="btn btn-ghost btn-sm">{{ _('Modifier') }}</summary>
+                  <form method="post" action="/admin/ip-groups/{{ g.id }}/update" class="stack mt-3" style="gap:var(--sp-2);min-width:20rem;">
+                    <label class="form-label" for="name-{{ g.id }}">{{ _('Nom') }}</label>
+                    <input type="text" id="name-{{ g.id }}" name="name" class="form-input" value="{{ g.name }}" maxlength="{{ name_max }}" required>
+                    <label class="form-label" for="description-{{ g.id }}">{{ _('Description') }}</label>
+                    <input type="text" id="description-{{ g.id }}" name="description" class="form-input" value="{{ g.description or '' }}" maxlength="{{ description_max }}">
+                    <label class="form-label" for="entries-{{ g.id }}">{{ _('Adresses (une par ligne)') }}</label>
+                    <textarea id="entries-{{ g.id }}" name="entries" class="form-input mono" rows="6" spellcheck="false" required>{{ g.entries }}</textarea>
+                    <div class="users-row-actions" style="justify-content:flex-start;">
+                      <button type="submit" class="btn btn-primary btn-sm">{{ _('Enregistrer') }}</button>
+                    </div>
+                  </form>
+                  <form method="post" action="/admin/ip-groups/{{ g.id }}/delete" class="mt-3">
+                    <button type="submit" class="btn btn-ghost btn-sm"
+                            data-confirm="{{ _('Supprimer le groupe {name} ?', name=g.name) }}"
+                            data-confirm-title="{{ _('Supprimer le groupe') }}"
+                            data-confirm-label="{{ _('Supprimer') }}"
+                            {% if g.apps %}disabled title="{{ _('Groupe utilisé par des applications') }}"{% endif %}>
+                      {{ _('Supprimer') }}
+                    </button>
+                  </form>
+                </details>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state" style="padding:2rem">
+        <div class="empty-title">{{ _('Aucun groupe d’IP') }}</div>
+        <div class="empty-desc">{{ _('Créez un groupe ci-dessous, puis affectez-le depuis la fiche d’une application.') }}</div>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="card" id="add-ip-group">
+    <div class="card-header">
+      <span class="card-title">{{ _('Ajouter un groupe') }}</span>
+    </div>
+    <div class="card-body">
+      <form method="post" action="/admin/ip-groups" class="stack" style="gap:var(--sp-3);">
+        <div class="form-row">
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="new-name">{{ _('Nom') }} <span class="req">*</span></label>
+            <input type="text" id="new-name" name="name" class="form-input" maxlength="{{ name_max }}" required>
+          </div>
+          <div class="form-group" style="margin:0;">
+            <label class="form-label" for="new-description">{{ _('Description') }}</label>
+            <input type="text" id="new-description" name="description" class="form-input" maxlength="{{ description_max }}">
+          </div>
+        </div>
+        <div class="form-group" style="margin:0;">
+          <label class="form-label" for="new-entries">{{ _('Adresses (une par ligne)') }} <span class="req">*</span></label>
+          <textarea id="new-entries" name="entries" class="form-input mono" rows="5" required spellcheck="false"
+                    placeholder="203.0.113.10  # {{ _('bureau') }}&#10;198.51.100.0/24"></textarea>
+          <p class="form-help">{{ _('Adresse IP ou réseau CIDR, IPv4 ou IPv6 ; « # » introduit un commentaire.') }}</p>
+        </div>
+        <div class="users-row-actions" style="justify-content:flex-start;">
+          <button type="submit" class="btn btn-primary btn-sm">{{ _('Ajouter') }}</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}

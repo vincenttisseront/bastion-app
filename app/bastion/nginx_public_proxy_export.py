@@ -24,6 +24,7 @@ from app.bastion.upstream_tls import (
     nginx_proxy_ssl_verify_directive,
     resolve_upstream_tls_verify,
 )
+from app.ip_access import nginx_ip_filter_lines
 from app.models import App
 from app.sso_settings import Settings, get_settings
 
@@ -246,6 +247,8 @@ def generate_public_proxy_server_block(app: App, settings: Settings | None = Non
         ]
         return lines
 
+    ip_http_lines, ip_server_lines = nginx_ip_filter_lines(app)
+
     portal_esc = ""
     if gated_specs:
         settings = settings or get_settings()
@@ -253,6 +256,7 @@ def generate_public_proxy_server_block(app: App, settings: Settings | None = Non
         portal_esc = _nginx_escape(portal)
 
     lines = [
+        *ip_http_lines,
         f"# [{slug}] public_proxy — {fqdn} (no bastion auth; generated from App DB)",
         "server {",
         "    listen 0.0.0.0:8080;",
@@ -287,6 +291,7 @@ def generate_public_proxy_server_block(app: App, settings: Settings | None = Non
             else []
         ),
         "",
+        *ip_server_lines,
         *server_error_pages_lines(auth_request_off=bool(gated_specs)),
         "",
         *(
