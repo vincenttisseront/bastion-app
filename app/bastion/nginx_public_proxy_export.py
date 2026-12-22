@@ -30,6 +30,10 @@ from app.sso_settings import Settings, get_settings
 
 _SAFE_SLUG = re_safe.compile(r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$")
 
+# Declared in the export itself (not in the image's rate-limit includes), so a
+# newer export still passes ``nginx -t`` on an older bastion-nginx image.
+_RATE_ZONE = "bastion_public_proxy"
+
 # error_page lines for a gated location — 401/403/503 go to the portal redirect
 # instead of the static HTML page (same split as subdomain_proxy).
 _GATED_ERROR_PAGE_LINES = error_page_lines("html", indent="        ", exclude=(401, 403, 503))
@@ -195,6 +199,19 @@ def _portal_redirect_location(*, slug: str, portal_esc: str, fqdn_esc: str) -> l
     ]
 
 
+def _rate_limit_server_lines(settings: Settings) -> list[str]:
+    """``limit_req`` at server level: every location inherits it."""
+    if not settings.public_proxy_rate_limit_rps:
+        return []
+    return [
+        "    # Per-client-IP rate limit ($binary_remote_addr = client, after real_ip).",
+        f"    limit_req zone={_RATE_ZONE} "
+        f"burst={settings.public_proxy_rate_limit_burst} nodelay;",
+        "    limit_req_status 429;",
+        "",
+    ]
+
+
 def generate_public_proxy_server_block(app: App, settings: Settings | None = None) -> str:
     """One HTTP server{} for front nginx — transparent proxy, no auth.
 
@@ -215,8 +232,7 @@ def generate_public_proxy_server_block(app: App, settings: Settings | None = Non
     upstream_is_https = origin.lower().startswith("https://")
     tls_verify = resolve_upstream_tls_verify(app)
     gated_specs = _gated_location_specs(gated_paths_for_app(app))
-    if gated_specs:
-        settings = settings or get_settings()
+    settings = settings or get_settings()
     gated_secret = gated_secret_for_app(app, settings) if gated_specs else None
 
     ssl_lines: list[str] = []
@@ -251,7 +267,6 @@ def generate_public_proxy_server_block(app: App, settings: Settings | None = Non
 
     portal_esc = ""
     if gated_specs:
-        settings = settings or get_settings()
         portal = (settings.portal_domain or "portal.example.com").strip()
         portal_esc = _nginx_escape(portal)
 
@@ -292,6 +307,7 @@ def generate_public_proxy_server_block(app: App, settings: Settings | None = Non
         ),
         "",
         *ip_server_lines,
+        *_rate_limit_server_lines(settings),
         *server_error_pages_lines(auth_request_off=bool(gated_specs)),
         "",
         *(
@@ -385,11 +401,19 @@ def generate_public_proxy_apps_nginx(db: Session, settings: Settings | None = No
         "# declared sso_gated_paths carve-out. Do not edit by hand.",
         "",
     ]
+    settings = settings or get_settings()
     blocks: list[str] = []
     for app in iter_public_proxy_apps(db):
         blocks.append(generate_public_proxy_server_block(app, settings))
     if not blocks:
         header.append("# (no enabled public_proxy apps)")
+        header.append("")
+    elif settings.public_proxy_rate_limit_rps:
+        # http{} level, once for all the vhosts of this file.
+        header.append(
+            f"limit_req_zone $binary_remote_addr zone={_RATE_ZONE}:10m "
+            f"rate={settings.public_proxy_rate_limit_rps}r/s;"
+        )
         header.append("")
     return "\n".join(header + blocks)
 
