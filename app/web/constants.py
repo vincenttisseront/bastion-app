@@ -1,3 +1,3 @@
 """Shared web layer constants."""
 
-APP_VERSION = "0.12.14"
+APP_VERSION = "0.12.15"
