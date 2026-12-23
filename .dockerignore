@@ -23,3 +23,6 @@ docker/nginx
 playwright.config.ts
 CURSOR_CONTEXT.md
 **/.DS_Store
+# Files uploaded at runtime (app logos) must never ship in a published image.
+app/static/uploads/**
+!app/static/uploads/app-logos/.gitkeep
