@@ -236,6 +236,22 @@ class Settings(BaseSettings):
         default="./exports",
         validation_alias=AliasChoices("EXPORTS_DIR", "NGINX_EXPORT_DIR", "exports_dir"),
     )
+    # Per-client-IP rate limit of the generated public_proxy vhosts (no bastion
+    # auth in front of them). Requests per second + burst; rps=0 disables it.
+    public_proxy_rate_limit_rps: int = Field(
+        default=20,
+        ge=0,
+        validation_alias=AliasChoices(
+            "PUBLIC_PROXY_RATE_LIMIT_RPS", "public_proxy_rate_limit_rps"
+        ),
+    )
+    public_proxy_rate_limit_burst: int = Field(
+        default=100,
+        ge=1,
+        validation_alias=AliasChoices(
+            "PUBLIC_PROXY_RATE_LIMIT_BURST", "public_proxy_rate_limit_burst"
+        ),
+    )
     # Hot store role password. Same variable the compose ``postgres`` service
     # uses as POSTGRES_PASSWORD, so both ends derive from one value: the
     # entrypoint re-applies it to the role on every start, and the app connects

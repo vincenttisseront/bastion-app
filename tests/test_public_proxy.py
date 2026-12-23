@@ -105,6 +105,41 @@ def test_effective_apps_excludes_public_proxy_even_with_grants(db_session):
     assert [e.app.slug for e in apps] == ["wiki"]
 
 
+def test_public_proxy_rate_limit(db_session):
+    for slug in ("status", "mcp"):
+        db_session.add(
+            App(
+                slug=slug,
+                label=slug.title(),
+                upstream_url="http://10.20.0.120:8080/",
+                access_mode="public_proxy",
+                public_fqdn=f"{slug}.example.com",
+                enabled=True,
+            )
+        )
+    db_session.commit()
+
+    conf = generate_public_proxy_apps_nginx(db_session, _settings())
+    # One zone for the whole file, one server-level limit per vhost.
+    zone = "limit_req_zone $binary_remote_addr zone=bastion_public_proxy:10m rate=20r/s;"
+    assert conf.count("limit_req_zone") == 1 and zone in conf
+    assert conf.index(zone) < conf.index("server {")
+    assert conf.count("limit_req zone=bastion_public_proxy burst=100 nodelay;") == 2
+    for server in conf.split("server {")[1:]:
+        assert server.index("limit_req zone=") < server.index("\n    location ")
+
+    custom = generate_public_proxy_apps_nginx(
+        db_session,
+        _settings(public_proxy_rate_limit_rps=5, public_proxy_rate_limit_burst=10),
+    )
+    assert "rate=5r/s;" in custom and "burst=10 nodelay;" in custom
+
+    off = generate_public_proxy_apps_nginx(
+        db_session, _settings(public_proxy_rate_limit_rps=0)
+    )
+    assert "limit_req" not in off
+
+
 def test_public_proxy_nginx_has_no_auth(db_session, tmp_path):
     db_session.add(
         App(
